@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rakuten · Каталог магазинов и товаров</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark">R</div>
+    <div class="brand-copy"><strong>Rakuten Catalog</strong><span>локальная витрина данных</span></div>
+    <div class="top-status"><span class="pulse"></span><span id="serverState">Локальная база готова</span></div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar card">
+      <div class="section-kicker">МАГАЗИНЫ</div>
+      <label for="storeSearch" class="field-label">Найти в списке</label>
+      <input id="storeSearch" class="text-input" type="search" placeholder="Название, сайт или MID">
+      <label for="storeSelect" class="field-label select-label">Выберите магазин <span id="storeCount">—</span></label>
+      <select id="storeSelect" aria-label="Список рекламодателей"></select>
+      <div class="network-legend" id="networkSummary"></div>
+      <div class="sidebar-foot">Источник: <code>advertisers.csv</code><br><span id="csvSummary">Загрузка списка…</span></div>
+    </aside>
+
+    <section class="main-column">
+      <section class="store-card card">
+        <div class="store-hero">
+          <div id="logoFrame" class="logo-frame"><span>R</span></div>
+          <div class="store-heading">
+            <div class="section-kicker" id="storeNetwork">ВЫБЕРИТЕ МАГАЗИН</div>
+            <h1 id="storeName">Каталог рекламодателей</h1>
+            <a id="storeUrl" class="store-url" href="#" target="_blank" rel="noreferrer">Выберите магазин слева</a>
+            <div class="chips" id="storeChips"></div>
+          </div>
+          <div class="store-id"><span>MID</span><strong id="storeMid">—</strong></div>
+        </div>
+        <div class="details-grid" id="detailsGrid">
+          <div class="empty-details">Выберите рекламодателя, чтобы увидеть доступные сведения.</div>
+        </div>
+      </section>
+
+      <section class="catalog-card card">
+        <div class="catalog-head">
+          <div>
+            <div class="section-kicker">PRODUCT SEARCH API</div>
+            <h2>Товары магазина</h2>
+            <p id="productHint">Общий Product Search feed сканируется без фильтра MID; каждый товар сохраняется под MID из ответа и связывается с магазином из CSV.</p>
+          </div>
+          <div class="catalog-metrics">
+            <div><strong id="productCount">0</strong><span>в базе</span></div>
+            <div><strong id="apiMatchCount">—</strong><span>в API фиде</span></div>
+          </div>
+        </div>
+
+        <div class="token-row">
+          <div class="token-input-wrap">
+            <label for="apiToken">Временный Bearer token</label>
+            <input id="apiToken" class="text-input" type="password" autocomplete="off" placeholder="Вставьте API access token для запроса">
+            <small>Токен используется только в памяти локального процесса и не записывается в файлы.</small>
+          </div>
+          <button id="syncStore" class="button primary">Сканировать товары этого MID</button>
+        </div>
+        <div class="batch-row">
+          <button id="syncAll" class="button secondary">Сканировать общий каталог товаров</button>
+          <button id="refreshAll" class="button quiet">Обновить общий каталог</button>
+          <button id="stopSync" class="button danger" disabled>Остановить</button>
+          <a id="exportButton" class="button quiet disabled" href="#" aria-disabled="true">Скачать CSV товаров</a>
+        </div>
+
+        <div id="syncPanel" class="sync-panel hidden">
+          <div class="sync-top"><strong id="syncLabel">Подготовка…</strong><span id="syncNumbers">0 / 0</span></div>
+          <div class="progress-track"><div id="progressBar"></div></div>
+          <div class="sync-sub"><span id="syncStoreLabel">Ожидание API</span><span id="syncStats"></span></div>
+          <div id="syncErrors" class="sync-errors hidden"></div>
+        </div>
+
+        <div class="product-toolbar">
+          <div class="product-pages" id="productPageLabel">Показываю товары из локальной базы</div>
+          <div class="page-actions"><button id="prevPage" class="icon-button" disabled>←</button><button id="nextPage" class="icon-button" disabled>→</button></div>
+        </div>
+        <div id="productList" class="product-list"><div class="empty-products">Товары появятся здесь после загрузки каталога.</div></div>
+      </section>
+    </section>
+
+    <aside class="right-column">
+      <section class="summary-card card">
+        <div class="section-kicker">ОБЗОР ДАННЫХ</div>
+        <div class="summary-number" id="allProductCount">0</div>
+        <div class="summary-label">товаров в локальной базе</div>
+        <div class="summary-divider"></div>
+        <div class="summary-line"><span>Магазинов с товарами</span><strong id="storesWithProducts">0</strong></div>
+        <div class="summary-line"><span>Всего рекламодателей</span><strong id="allStores">—</strong></div>
+        <div class="summary-line"><span>С product feed</span><strong id="feedStores">—</strong></div>
+      </section>
+
+      <section class="how-card card">
+        <div class="section-kicker">КАК СОБИРАЕТСЯ</div>
+        <ol>
+          <li><span>1</span><div><strong>Выберите магазин</strong><small>По названию, сети или MID.</small></div></li>
+          <li><span>2</span><div><strong>Загрузите товары</strong><small>Общий поиск возвращает MID каждого рекламодателя; по нему товары связываются с магазином.</small></div></li>
+          <li><span>3</span><div><strong>Используйте базу</strong><small>Магазины и товары хранятся локально в SQLite.</small></div></li>
+        </ol>
+        <div class="note-box">Доступны товары, которые возвращает API для вашей учётной записи и активных партнёрств.</div>
+      </section>
+      <div class="local-badge"><span>●</span> Работает только на этом компьютере</div>
+    </aside>
+  </main>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

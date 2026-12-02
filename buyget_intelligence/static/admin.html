@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BuyGet Intelligence</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/console.js" defer></script>
+</head>
+<body>
+  <header><strong>BuyGet Intelligence</strong><a href="/demo">Open storefront demo</a></header>
+  <main>
+    <h1>Store connections</h1>
+    <label>Admin key<input type="password" id="adminToken" autocomplete="off" placeholder="Optional on localhost"></label>
+    <div class="layout">
+      <section>
+        <label>Store settings<select id="sites"><option value="">New store</option></select></label>
+        <form id="settings">
+          <label>Store ID<input name="site_id" required placeholder="my-store"></label>
+          <label>Storefront origin<input name="origin" type="url" required placeholder="https://shop.example"></label>
+          <label>Platform<select name="platform"><option value="auto">Automatic product detection</option><option value="woocommerce">WooCommerce</option><option value="custom">Custom store</option></select></label>
+          <label>Widget container selector<input name="mount" value="#buyget-offers" required></label>
+          <label class="check"><input name="enabled" type="checkbox"> Enable partner offers</label>
+          <label>Allowed partner IDs<input name="merchants" placeholder="rakuten:44432"></label>
+          <div id="partnerPicker" aria-label="Available partner catalogs"></div>
+          <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="4" required></label>
+          <label>Rules by product ID<textarea name="rules" rows="7" spellcheck="false">{}</textarea></label>
+          <label>Server event key<input name="server_key" type="password" autocomplete="new-password" placeholder="At least 32 characters"></label>
+          <button>Save</button>
+        </form>
+        <p id="message" role="status"></p>
+        <label>Installation code<textarea id="snippet" rows="3" readonly></textarea></label>
+      </section>
+      <section>
+        <h2>Activity over the last 30 days</h2>
+        <button id="refresh">Refresh analytics</button>
+        <label class="check"><input id="live" type="checkbox"> Refresh every 10 seconds</label>
+        <div id="analytics" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

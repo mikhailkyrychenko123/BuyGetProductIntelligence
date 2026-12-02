@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BuyGet · Витрины партнёров</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/partners.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-mark">B</div>
+    <div class="brand-copy"><strong>BuyGet · Витрины партнёров</strong><span>Rakuten Advertising</span></div>
+    <a class="button quiet" href="/index.html">Product Search и CSV</a>
+  </header>
+  <main class="partner-layout">
+    <aside class="sidebar card">
+      <label class="field-label" for="category">Категория магазина</label>
+      <select id="category" class="text-input"></select>
+      <label class="field-label" for="search">Найти магазин</label>
+      <input id="search" class="text-input" type="search" placeholder="Название или MID">
+      <p id="partnerCount"></p>
+      <div id="partners" class="partner-buttons"></div>
+    </aside>
+    <section class="catalog-card card">
+      <details>
+        <summary>Обновить данные через Rakuten API</summary>
+        <form id="syncPartners" class="token-row">
+          <label for="token">API Bearer token
+            <input id="token" class="text-input" type="password" autocomplete="off" required>
+          </label>
+          <button class="button primary" value="partners">Партнёры и категории</button>
+          <button id="syncProducts" class="button secondary" value="sync" disabled>Товары выбранного магазина</button>
+          <button id="syncCreatives" class="button secondary" value="creatives" disabled>Ссылки и баннеры магазина</button>
+        </form>
+      </details>
+      <p id="message" role="status"></p>
+      <h1 id="merchant">Партнёрские витрины</h1>
+      <label for="kind">Формат</label>
+      <select id="kind">
+        <option value="product">Товары</option>
+        <option value="text">Текстовые ссылки</option>
+        <option value="banner">Баннеры</option>
+      </select>
+      <div class="product-toolbar">
+        <span id="range" aria-live="polite"></span>
+        <div class="page-actions">
+          <button id="previous" class="icon-button" aria-label="Предыдущая страница" disabled>←</button>
+          <button id="next" class="icon-button" aria-label="Следующая страница" disabled>→</button>
+        </div>
+      </div>
+      <div id="items" class="product-list"></div>
+    </section>
+  </main>
+</body>
+</html>
