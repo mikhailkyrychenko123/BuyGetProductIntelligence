@@ -20,6 +20,11 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from partner_refresh import PartnerRefresh
+import rakuten_reports
+from rakuten_workspace import (
+    active_partners as read_rakuten_partners, directory as rakuten_directory, feed_dates, init_workspace, private_catalog,
+    unpack_relationships,
+)
 from rakuten_promotions import giftcard_coupon_candidates
 from scenarios import CA_GIFTS, CATALOG_FEATURES, SCENARIOS, US_GIFTS, gift_group, redemption_details
 from thumbnails import thumbnail
@@ -74,6 +79,12 @@ def initialize(base, demo_affiliates=True):
             CREATE TABLE IF NOT EXISTS merchant_access (
                 site_id TEXT PRIMARY KEY REFERENCES sites(site_id), token_hash TEXT NOT NULL UNIQUE
             );
+            CREATE TABLE IF NOT EXISTS self_service_stores (
+                site_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS operator_password (
+                id INTEGER PRIMARY KEY CHECK(id=1), salt BLOB NOT NULL, digest BLOB NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS gift_promotions (
                 offer_id TEXT PRIMARY KEY, label TEXT NOT NULL, code TEXT NOT NULL,
                 starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, restrictions TEXT NOT NULL,
@@ -84,6 +95,8 @@ def initialize(base, demo_affiliates=True):
                 checked_at INTEGER, result TEXT
             );
         """)
+        init_workspace(db)
+        rakuten_reports.initialize(db)
         demo_settings = {
             "origin": base, "platform": "auto", "mount": "#buyget-offers",
             "enabled": demo_affiliates, "preview": True, "limit": 12,
@@ -94,6 +107,15 @@ def initialize(base, demo_affiliates=True):
         db.execute("UPDATE sites SET settings=json_set(settings, '$.origin', ?) WHERE site_id='local-demo'", (base,))
 
 
+def operator_password_matches(password, record):
+    if record:
+        if not 16 <= len(password) <= 256:
+            return False
+        digest = hashlib.scrypt(password.encode(), salt=record["salt"], n=16384, r=8, p=1)
+        return hmac.compare_digest(digest, record["digest"])
+    return bool(ADMIN_TOKEN) and hmac.compare_digest(password.encode(), ADMIN_TOKEN.encode())
+
+
 def clean_settings(body):
     origin = body.get("origin", "")
     parsed = urlsplit(origin)
@@ -102,6 +124,9 @@ def clean_settings(body):
     platform = body.get("platform", "auto")
     if platform not in ("auto", "woocommerce", "custom"):
         raise ValueError("Unknown platform")
+    layout = body.get("layout", "carousel")
+    if layout not in ("carousel", "comparison", "bundle"):
+        raise ValueError("Choose a supported offer layout")
     merchants = body.get("merchants", [])
     if not isinstance(merchants, list) or len(merchants) > 100 or any(not isinstance(mid, str) or not re.fullmatch(r"(?:(?:rakuten|cj):)?[0-9]{1,20}", mid) for mid in merchants):
         raise ValueError("Enter valid partner IDs")
@@ -127,6 +152,7 @@ def clean_settings(body):
         "limit": min(12, max(1, int(body.get("limit", 4)))),
         "merchants": merchants, "rules": rules, "default_rule": default_rule, "disabled_partners": list(dict.fromkeys(disabled)),
         "merchant_paused": body.get("merchant_paused") is True,
+        "analytics_enabled": body.get("analytics_enabled") is not False, "layout": layout,
     }
 
 
@@ -137,11 +163,17 @@ def enabled_catalogs(settings):
 
 
 def tracking_url(network, value):
-    if network != "rakuten" or not value.isascii() or re.search(r"[\x00-\x20\x7f]", value):
+    if not value.isascii() or re.search(r"[\x00-\x20\x7f]", value):
         return ""
     try:
         url = urlsplit(value)
     except ValueError:
+        return ""
+    if network == "cj":
+        hosts = {"anrdoezrs.net", "dpbolvw.net", "jdoqocy.com", "kqzyfj.com", "tkqlhce.com"}
+        return value if (url.scheme == "https" and url.netloc.removeprefix("www.") in hosts
+                         and not url.fragment and re.fullmatch(r"/click-\d+-\d+", url.path)) else ""
+    if network != "rakuten":
         return ""
     if (url.scheme != "https" or url.netloc != "click.linksynergy.com" or url.fragment
             or url.path not in ("/link", "/fs-bin/click") or url.query.count("&") >= 20):
@@ -217,6 +249,26 @@ def partner_items(query):
                        if partner["advertiser_status"] == "active" else ""} for row in rows]}
 
 
+def storefront_catalog(settings):
+    return settings.get("_catalog", CATALOG)
+
+
+def channel_settings(db, site, settings):
+    if settings.get("offer_source") != "own":
+        return settings
+    row = db.execute("SELECT sid, partners FROM rakuten_workspaces WHERE site_id=?", (site,)).fetchone()
+    if row is None or not row["sid"] or settings.get("own_sid") != row["sid"]:
+        return {**settings, "merchants": [], "_own_rakuten": True}
+    path = private_catalog(site, row["sid"])
+    if path is None or path.resolve() == CATALOG.resolve():
+        return {**settings, "merchants": [], "_own_rakuten": True}
+    imports = feed_dates(path)
+    _, partners = unpack_relationships(json.loads(row["partners"]))
+    return {**settings, "_catalog": path or CATALOG, "_own_rakuten": True,
+            "merchants": [f"rakuten:{mid}" for mid, details in partners.items()
+                          if mid in imports and details["status"] == "active" and details.get("advertiser_status") != "inactive"]}
+
+
 def offers(settings, product_id, scenario=""):
     rule = settings["rules"].get(product_id, settings.get("default_rule")) if PRODUCT_ID.fullmatch(product_id) else None
     merchant_ids = enabled_catalogs(settings)
@@ -245,7 +297,7 @@ def offers(settings, product_id, scenario=""):
         merchant: default_terms if default_terms[0] else CATALOG_FEATURES.get(merchant, default_terms)
         for merchant in merchant_ids
     }
-    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+    with closing(sqlite3.connect(storefront_catalog(settings).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         for reference in dict.fromkeys(merchant_ids):
             if reference not in preferred:
@@ -300,7 +352,7 @@ def offers(settings, product_id, scenario=""):
     items = items[:settings["limit"]]
     gifts = [item for item in items if item["gift_card"]]
     if gifts:
-        with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        with closing(sqlite3.connect(storefront_catalog(settings).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
             has_details = db.execute("SELECT 1 FROM sqlite_master WHERE name='catalog_product_details' AND type='table'").fetchone()
             for item in gifts:
                 for variant in item["variants"]:
@@ -403,7 +455,7 @@ def collection_offers(settings, ids):
     if not settings["enabled"] or settings.get("merchant_paused") or not approved or not ids:
         return []
     items = []
-    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+    with closing(sqlite3.connect(storefront_catalog(settings).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         db.row_factory = sqlite3.Row
         for value in dict.fromkeys(ids):
             identity = value.split(":", 3)
@@ -510,6 +562,8 @@ class Handler(BaseHTTPRequestHandler):
         site_id = query.get("site", [""])[0]
         origin = self.headers.get("Origin", "")
         try:
+            if self.command == "GET" and path.path == "/setup-illustrations.png":
+                return self.respond(200, (ROOT / "static/setup-illustrations.png").read_bytes(), "image/png", cache="public, max-age=3600")
             if self.command == "GET" and path.path in ("/", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css", "/widget.css"):
                 filename = {"/": "admin.html", "/admin": "admin.html", "/demo": "demo.html"}.get(path.path, path.path[1:])
                 types = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
@@ -520,12 +574,20 @@ class Handler(BaseHTTPRequestHandler):
                 with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
                     package.write(ROOT / "woocommerce/buyget-intelligence.php", "buyget-intelligence/buyget-intelligence.php")
                 return self.respond(200, buffer.getvalue(), "application/zip", download="buyget-intelligence.zip")
+            if path.path == "/register" and self.command == "POST":
+                if origin != self.server.base or self.headers.get("Host") != urlsplit(self.server.base).netloc:
+                    return self.respond(403, {"error": "Register from the BuyGet console"})
+                return self.register_store()
             if path.path.startswith("/admin/"):
                 authorized = origin in ("", self.server.base) and self.headers.get("Host") == urlsplit(self.server.base).netloc
                 if not authorized:
                     return self.respond(403, {"error": "Admin access denied"})
                 credential = self.headers.get("Authorization", "")
-                operator = hmac.compare_digest(credential.encode(), f"Bearer {ADMIN_TOKEN}".encode()) if ADMIN_TOKEN else not credential
+                password = credential.removeprefix("Bearer ")
+                with closing(connect()) as db:
+                    record = db.execute("SELECT salt, digest FROM operator_password WHERE id=1").fetchone()
+                operator = (credential.startswith("Bearer ") and operator_password_matches(password, record)
+                            or not credential and not ADMIN_TOKEN and record is None)
                 scope = ""
                 if not operator:
                     with closing(connect()) as db:
@@ -537,14 +599,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.admin(path.path, site_id, scope, query)
             with closing(connect()) as db:
                 site = db.execute("SELECT * FROM sites WHERE site_id=?", (site_id,)).fetchone()
+                settings = channel_settings(db, site_id, json.loads(site["settings"])) if site else {}
             if not site:
                 return self.respond(404, {"error": "Unknown site"})
-            settings = json.loads(site["settings"])
             if path.path == "/v1/server-events" and self.command == "POST":
                 key = site["server_key"]
                 if origin or not key or not hmac.compare_digest(self.headers.get("Authorization", ""), f"Bearer {key}"):
                     return self.respond(403, {"error": "Server credentials required"})
-                return self.ingest(site_id, True)
+                return self.ingest(site_id, True) if settings.get("analytics_enabled", True) else self.respond(200, {"accepted": False})
             if origin and origin != settings["origin"]:
                 return self.respond(403, {"error": "Origin not allowed"})
             cors = origin if origin == settings["origin"] else ""
@@ -552,10 +614,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(204, origin=cors)
             if self.command == "GET" and path.path == "/v1/config":
                 return self.respond(200, {**{key: settings[key] for key in ("platform", "mount")},
+                                          "layout": settings.get("layout", "carousel"),
+                                          "analytics_enabled": settings.get("analytics_enabled", True),
                                           "enabled": settings["enabled"] and not settings.get("merchant_paused")}, origin=cors)
             if self.command == "GET" and path.path == "/v1/offers":
                 product = query.get("product", [""])[0]
-                result = active_gift_promotions(offers(settings, product, query.get("scenario", [""])[0]))
+                result = offers(settings, product, query.get("scenario", [""])[0])
+                if not settings.get("_own_rakuten"):
+                    result = active_gift_promotions(result)
                 public_offer_links(result["offers"], site_id, self.server.base + prefix)
                 for item in result["offers"]:
                     public_offer_links(item["variants"], site_id, self.server.base + prefix)
@@ -585,6 +651,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "POST" and path.path == "/v1/events":
                 if not cors:
                     return self.respond(403, {"error": "Store origin required"})
+                if not settings.get("analytics_enabled", True):
+                    return self.respond(200, {"accepted": False}, origin=cors)
                 return self.ingest(site_id, False, cors)
             if self.command == "POST" and path.path == "/v1/connection":
                 if not cors:
@@ -608,6 +676,40 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(400, {"error": str(error)}, origin=origin if locals().get("cors") else "")
         except sqlite3.Error:
             self.respond(503, {"error": "Database or partner catalog unavailable"}, origin=origin if locals().get("cors") else "")
+
+    def register_store(self):
+        body = self.read_json()
+        value = body.get("origin")
+        if not isinstance(value, str) or len(value) > 300:
+            raise ValueError("Enter your storefront URL")
+        parsed = urlsplit(value.strip())
+        host = parsed.hostname or ""
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.port not in (None, 443)
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment
+                or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)):
+            raise ValueError("Enter your HTTPS storefront origin, for example https://shop.example.com")
+        origin = "https://" + host
+        site = "store-" + secrets.token_hex(10)
+        token = secrets.token_urlsafe(32)
+        platform = body.get("platform", "custom")
+        if platform not in ("custom", "woocommerce"):
+            raise ValueError("Choose Custom or WooCommerce.")
+        with closing(connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            demo = db.execute("SELECT settings FROM sites WHERE site_id='local-demo'").fetchone()
+            settings = clean_settings({"origin": origin, "platform": platform, "preview": True, "enabled": True,
+                                       "limit": 12, "merchants": json.loads(demo["settings"])["merchants"] if demo else [],
+                                       "default_rule": {"title": "Explore partner offers", "bundle": True}})
+            settings["self_service"] = True
+            now = int(time.time())
+            db.execute("DELETE FROM self_service_stores WHERE created_at<=?", (now - 3600,))
+            if db.execute("SELECT COUNT(*) FROM self_service_stores WHERE created_at>?", (now - 3600,)).fetchone()[0] >= 30:
+                return self.respond(429, {"error": "Registration is busy. Try again later."})
+            db.execute("INSERT INTO sites(site_id, settings) VALUES (?, ?)", (site, json.dumps(settings)))
+            db.execute("INSERT INTO merchant_access VALUES (?, ?)", (site, hashlib.sha256(token.encode()).hexdigest()))
+            db.execute("INSERT INTO self_service_stores VALUES (?, ?)", (site, now))
+            db.commit()
+        return self.respond(201, {"site_id": site, "merchant_key": token})
 
     def read_json(self):
         size = int(self.headers.get("Content-Length", "0"))
@@ -639,14 +741,143 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(403, {"error": "This store is outside your account"})
             if path == "/admin/profile" and self.command == "GET":
                 return self.respond(200, {"role": "merchant" if scope else "operator", "site_id": scope})
+            if path == "/admin/rakuten-report" and self.command in ("GET", "POST"):
+                target = scope or site
+                linked = db.execute("SELECT sid FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
+                sid = linked["sid"] if linked else ""
+                if not sid:
+                    if self.command == "GET":
+                        return self.respond(200, {"sid": "", "totals": []})
+                    raise ValueError("Connect a store-owned Rakuten channel first.")
+                if self.command == "POST":
+                    if self.headers.get("Origin") != self.server.base:
+                        return self.respond(403, {"error": "Open the BuyGet console to import a report."})
+                    body = self.read_json()
+                    if body.get("sid") != sid:
+                        raise ValueError("The report must belong to the connected SID.")
+                    count = rakuten_reports.import_rows(db, target, sid, body.get("csv"))
+                    db.commit()
+                    return self.respond(200, {"imported": count})
+                days = int(query.get("days", ["30"])[0])
+                if days not in (7, 30, 90):
+                    raise ValueError("Choose a 7-, 30-, or 90-day window")
+                totals = db.execute("""SELECT currency, COUNT(*) AS transactions,
+                    SUM(sales_minor) / 10000.0 AS sales, SUM(commission_minor) / 10000.0 AS commission
+                    FROM rakuten_report_rows WHERE site_id=? AND sid=? AND report_date >= date('now', ?)
+                    GROUP BY currency ORDER BY currency""", (target, sid, f"-{days - 1} days")).fetchall()
+                products = db.execute("""SELECT mid, sku, currency, COUNT(*) AS transactions,
+                    SUM(sales_minor) / 10000.0 AS sales, SUM(commission_minor) / 10000.0 AS commission
+                    FROM rakuten_report_rows WHERE site_id=? AND sid=? AND report_date >= date('now', ?)
+                    GROUP BY mid, sku, currency ORDER BY transactions DESC, mid, sku LIMIT 100""",
+                    (target, sid, f"-{days - 1} days")).fetchall()
+                return self.respond(200, {"sid": sid, "totals": [dict(row) for row in totals],
+                                          "products": [dict(row) for row in products]})
+            if path == "/admin/rakuten-workspace" and self.command in ("GET", "POST"):
+                target = scope or site
+                store_record = db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()
+                if not store_record:
+                    raise ValueError("Select a saved store first.")
+                store_settings = json.loads(store_record["settings"])
+                row = db.execute("SELECT sid, partners, queued FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
+                sid = row["sid"] if row else ""
+                partners = json.loads(row["partners"]) if row else {}
+                queued = json.loads(row["queued"]) if row else {}
+                if self.command == "POST":
+                    if self.headers.get("Origin") != self.server.base:
+                        return self.respond(403, {"error": "Open the BuyGet console to make changes."})
+                    body = self.read_json()
+                    action = body.get("action")
+                    if action == "sync":
+                        sid = body.get("sid")
+                        if not isinstance(sid, str) or not re.fullmatch(r"[0-9]{1,20}", sid):
+                            raise ValueError("Enter a numeric Rakuten SID.")
+                        partners = read_rakuten_partners(body.get("token"))
+                        db.execute("""INSERT INTO rakuten_workspaces VALUES (?, ?, ?, '{}')
+                            ON CONFLICT(site_id) DO UPDATE SET
+                                queued=CASE WHEN sid=excluded.sid THEN queued ELSE '{}' END,
+                                sid=excluded.sid, partners=excluded.partners""", (target, sid, json.dumps(partners)))
+                    elif action == "source":
+                        source = body.get("source")
+                        if source not in ("own", "shared"):
+                            raise ValueError("Choose an offer source.")
+                        db.execute("BEGIN IMMEDIATE")
+                        current = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()[0])
+                        if not current.get("preview") and scope:
+                            raise ValueError("Ask the BuyGet operator to approve switching a live placement.")
+                        linked = db.execute("SELECT sid FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
+                        selected_sid = linked["sid"] if source == "own" and linked else ""
+                        if source == "own":
+                            check = db.execute("SELECT result FROM connection_checks WHERE site_id=?", (target,)).fetchone()
+                            result = json.loads(check["result"]) if check and check["result"] else {}
+                            trial = channel_settings(db, target, {**current, "offer_source": "own", "own_sid": selected_sid})
+                            if not (result.get("mount_found") and result.get("product_detected") and trial["merchants"]):
+                                raise ValueError("Verify the installation and import at least one feed from an active partnership first.")
+                        db.execute("UPDATE sites SET settings=json_set(settings, '$.offer_source', ?, '$.own_sid', ?) WHERE site_id=?",
+                                   (source, selected_sid, target))
+                    elif action == "queue":
+                        mids = body.get("mids")
+                        state = body.get("state")
+                        if not isinstance(mids, list) or len(mids) > 10000 or state not in ("queued", "reviewed", "remove"):
+                            raise ValueError("Check the shortlist selection.")
+                        if any(not isinstance(mid, str) or not re.fullmatch(r"[0-9]{1,20}", mid) for mid in mids):
+                            raise ValueError("Use valid advertiser IDs.")
+                        db.execute("BEGIN IMMEDIATE")
+                        current = db.execute("SELECT queued FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
+                        queued = json.loads(current["queued"]) if current else {}
+                        for mid in mids:
+                            if state == "remove":
+                                queued.pop(mid, None)
+                            elif state != "queued" or mid not in queued:
+                                queued[mid] = state
+                        db.execute("""INSERT INTO rakuten_workspaces VALUES (?, '', '{}', ?)
+                            ON CONFLICT(site_id) DO UPDATE SET queued=excluded.queued""", (target, json.dumps(queued)))
+                    else:
+                        raise ValueError("Choose a Rakuten workspace action.")
+                    db.commit()
+                    return self.respond(200, {"updated": True})
+                source = ROOT.parent / "rakuten_catalog/data/advertisers.csv"
+                path = private_catalog(target, sid)
+                if path is not None and path.resolve() == CATALOG.resolve():
+                    path = None
+                complete, relationships = unpack_relationships(partners)
+                return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete, "queued": queued,
+                                          "offer_source": store_settings.get("offer_source", "shared"),
+                                          "sftp_configured": path is not None, "feeds": feed_dates(path),
+                                          "directory": rakuten_directory(source)})
+            if path == "/admin/operator-password" and self.command == "POST":
+                if scope or self.headers.get("Origin") != self.server.base:
+                    return self.respond(403, {"error": "Operator access required"})
+                body = self.read_json()
+                password = body.get("password")
+                if (not isinstance(password, str) or not 16 <= len(password) <= 256
+                        or any(not 33 <= ord(char) <= 126 for char in password)):
+                    raise ValueError("Use 16–256 printable ASCII characters without spaces")
+                current = self.headers.get("Authorization", "").removeprefix("Bearer ")
+                db.execute("BEGIN IMMEDIATE")
+                record = db.execute("SELECT salt, digest FROM operator_password WHERE id=1").fetchone()
+                if not operator_password_matches(current, record):
+                    return self.respond(403, {"error": "Sign in with the current operator password first"})
+                if operator_password_matches(password, record):
+                    raise ValueError("Choose a different password")
+                salt = secrets.token_bytes(16)
+                digest = hashlib.scrypt(password.encode(), salt=salt, n=16384, r=8, p=1)
+                db.execute("INSERT OR REPLACE INTO operator_password VALUES (1, ?, ?)", (salt, digest))
+                db.commit()
+                return self.respond(200, {"updated": True})
             if path == "/admin/overview" and self.command == "GET":
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
-                recent = int(time.time()) - 7 * 86400
+                days = int(query.get("days", ["7"])[0])
+                if days not in (7, 30, 90):
+                    raise ValueError("Choose a 7-, 30-, or 90-day window")
+                recent = int(time.time()) - days * 86400
                 rows = db.execute("""
                     SELECT sites.site_id, sites.settings, checks.checked_at, checks.result,
                         COUNT(events.event_id) AS events,
                         COUNT(DISTINCT NULLIF(events.session_id, '')) AS sessions,
+                        COUNT(CASE WHEN event_type='offer_clicked' THEN 1 END) AS clicks,
+                        COUNT(CASE WHEN event_type='purchase_completed' AND source='server' THEN 1 END) AS orders,
+                        COUNT(CASE WHEN event_type='product_viewed' THEN 1 END) AS views,
                         MAX(events.received_at) AS last_event
                     FROM sites
                     LEFT JOIN events ON events.site_id=sites.site_id AND events.received_at>=?
@@ -662,6 +893,8 @@ class Handler(BaseHTTPRequestHandler):
                         "catalogs": len(enabled_catalogs(settings)), "enabled": settings["enabled"],
                         "preview": settings.get("preview", False), "paused": settings.get("merchant_paused", False),
                         "events": row["events"], "sessions": row["sessions"], "last_event": row["last_event"],
+                        "clicks": row["clicks"], "orders": row["orders"], "views": row["views"],
+                        "offer_source": settings.get("offer_source", "shared"),
                         "checked_at": row["checked_at"], "widget_verified": check.get("mount_found") and check.get("product_detected"),
                     })
                 return self.respond(200, overview)
@@ -748,6 +981,20 @@ class Handler(BaseHTTPRequestHandler):
                                           "category": category, "has_products": bool(products), "snapshot_rows": count, "snapshot_at": snapshot,
                                           "creative_count": creatives, "product_search_at": product_search_at}
                                           for network, mid, name, status, category, products, count, snapshot, creatives, product_search_at in rows])
+            if path == "/admin/rakuten-history" and self.command == "GET":
+                if scope:
+                    return self.respond(403, {"error": "Operator access required"})
+                mid = query.get("mid", [""])[0]
+                if not re.fullmatch(r"[0-9]{1,20}", mid):
+                    raise ValueError("Enter a Rakuten merchant ID")
+                with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True)) as catalog:
+                    catalog.row_factory = sqlite3.Row
+                    if not catalog.execute("SELECT 1 FROM sqlite_master WHERE name='rakuten_product_history'").fetchone():
+                        return self.respond(200, [])
+                    changes = catalog.execute("""SELECT item_id, sku, title, observed_at, change_type, before_value, after_value
+                        FROM rakuten_product_history WHERE merchant_id=?
+                        ORDER BY observed_at DESC, item_id, change_type LIMIT 100""", (mid,)).fetchall()
+                return self.respond(200, [dict(row) for row in changes])
             if path == "/admin/partner-items" and self.command == "GET":
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
@@ -769,6 +1016,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not record:
                     return self.respond(404, {"error": "Unknown store"})
                 settings = json.loads(record["settings"])
+                if not settings["merchants"]:
+                    return self.respond(200, [])
                 with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
                     picks = []
                     for merchant in settings["merchants"]:
@@ -788,7 +1037,13 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(403, {"error": "This store is outside your account"})
                     stored = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (scope,)).fetchone()["settings"])
                     settings = clean_settings({**stored, **{key: body[key] for key in
-                        ("mount", "limit", "rules", "default_rule", "disabled_partners", "merchant_paused") if key in body}})
+                        ("mount", "limit", "rules", "default_rule", "disabled_partners", "merchant_paused", "analytics_enabled", "layout") if key in body}})
+                    if stored.get("self_service"):
+                        settings["self_service"] = True
+                    settings["offer_source"] = stored.get("offer_source", "shared")
+                    settings["own_sid"] = stored.get("own_sid", "")
+                    if stored["mount"] != settings["mount"]:
+                        db.execute("DELETE FROM connection_checks WHERE site_id=?", (scope,))
                     db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(settings), scope))
                     db.commit()
                     return self.respond(200, {"site_id": scope})
@@ -799,6 +1054,20 @@ class Handler(BaseHTTPRequestHandler):
                 settings = clean_settings({**body, "disabled_partners": [
                     value for value in previous.get("disabled_partners", []) if value in new_allowed
                 ], "merchant_paused": previous.get("merchant_paused", False)})
+                settings["offer_source"] = previous.get("offer_source", "shared")
+                settings["own_sid"] = previous.get("own_sid", "")
+                placement_changed = previous and (settings["origin"] != previous["origin"] or settings["mount"] != previous["mount"])
+                if previous.get("self_service"):
+                    settings["self_service"] = True
+                    if settings["enabled"] and not settings["preview"] and (
+                        placement_changed or previous.get("preview") or not previous.get("enabled")
+                    ):
+                        check = db.execute("SELECT result FROM connection_checks WHERE site_id=?", (site,)).fetchone()
+                        result = json.loads(check["result"]) if check and check["result"] else {}
+                        if placement_changed or not (result.get("mount_found") and result.get("product_detected")):
+                            raise ValueError("Verify the installation on the current storefront before enabling live links")
+                if placement_changed:
+                    db.execute("DELETE FROM connection_checks WHERE site_id=?", (site,))
                 key = body.get("server_key", "")
                 if key and (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_.~-]{32,256}", key)):
                     raise ValueError("Use 32–256 letters, digits or _, ., ~, -")
@@ -815,8 +1084,9 @@ class Handler(BaseHTTPRequestHandler):
                 record = db.execute("SELECT settings FROM sites WHERE site_id=?", (scope or site,)).fetchone()
                 if not record:
                     return self.respond(404, {"error": "Unknown store"})
-                settings = {**json.loads(record["settings"]), "preview": True}
-                return self.respond(200, active_gift_promotions(offers(settings, product)))
+                settings = channel_settings(db, scope or site, {**json.loads(record["settings"]), "preview": True})
+                result = offers(settings, product)
+                return self.respond(200, result if settings.get("_own_rakuten") else active_gift_promotions(result))
             if path == "/admin/analytics" and self.command == "GET":
                 site = scope or site
                 days = int(query.get("days", ["30"])[0])
@@ -868,6 +1138,7 @@ class Handler(BaseHTTPRequestHandler):
                     GROUP BY scenario ORDER BY selections DESC, scenario""", (site, since)).fetchall()
                 activity = db.execute("""SELECT date(received_at, 'unixepoch') AS day,
                     SUM(event_type='product_viewed') AS views,
+                    SUM(event_type='offer_clicked') AS clicks,
                     SUM(event_type IN ('collection_item_saved', 'own_item_saved')) AS saves,
                     SUM(event_type='product_added_to_cart') AS cart_adds,
                     SUM(event_type='purchase_completed') AS purchases

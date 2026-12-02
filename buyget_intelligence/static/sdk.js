@@ -41,7 +41,7 @@
   }
 
   function send(type, fields = {}) {
-    if (!consent || (!product && !fields.product_id && !pageEvents.has(type)) || !session) return Promise.resolve(null);
+    if (!consent || settings?.analytics_enabled === false || (!product && !fields.product_id && !pageEvents.has(type)) || !session) return Promise.resolve(null);
     const event = {version: 1, event_id: crypto.randomUUID(), session_id: session, type, product_id: product?.id || "",
       ...(activeScenario && {scenario: activeScenario}), ...fields};
     return api("events", {}, {
@@ -587,7 +587,15 @@
     mount.addEventListener("buyget:collection-update", updateCollectionButton, {signal: renderListeners.signal});
     actions.append(openCollection);
     panel.append(actions);
-    const list = items.length ? carousel(items) : element("p", "No matching offers are available for this scenario.");
+    let list = element("p", "No matching offers are available for this scenario.");
+    if (items.length && settings.layout === "carousel") list = carousel(items);
+    else if (items.length) {
+      list = element("ul");
+      list.className = settings.layout === "comparison" ? "buyget-offer-grid buyget-comparison" : "buyget-offer-grid buyget-set";
+      const heading = element("h4", settings.layout === "comparison" ? "Compare partner offers" : "Complete the set");
+      panel.append(heading);
+      list.append(...(settings.layout === "bundle" ? items.slice(0, 4) : items));
+    }
     if (result.bundle) {
       const bundle = element("details");
       bundle.dataset.bundle = result.bundle.id;
@@ -698,6 +706,9 @@
 
   const ready = api("config").then(async (config) => {
     settings = config;
+    if (["carousel", "comparison", "bundle"].includes(script.dataset.previewLayout)) {
+      settings = {...settings, layout: script.dataset.previewLayout};
+    }
     restoreCollection();
     refreshSavedOffers();
     try { mount = document.querySelector(settings.mount); } catch { /* Invalid storefront selector. */ }

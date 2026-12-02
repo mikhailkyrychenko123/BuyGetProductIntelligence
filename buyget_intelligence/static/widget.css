@@ -56,3 +56,7 @@
 .buyget-widget .buyget-slide-dots button { display: grid; place-items: center; padding: 0; width: 1.75rem; height: 1.75rem; border: 0; background: transparent; }
 .buyget-widget .buyget-slide-dots button::after { content: ""; width: .56rem; height: .56rem; border-radius: 50%; background: #abc0ac; }
 .buyget-widget .buyget-slide-dots button[aria-current="true"]::after { background: #254f3c; width: .85rem; border-radius: .35rem; }
+.buyget-widget ul.buyget-comparison { grid-template-columns: 1fr; }
+.buyget-widget .buyget-comparison .buyget-offer { display: grid; grid-template-columns: minmax(3rem, 5rem) 1fr; align-items: center; }
+.buyget-widget .buyget-comparison .buyget-offer-media { grid-row: span 3; min-height: auto; }
+.buyget-widget .buyget-set .buyget-offer { background: #fff9ee; border-color: #ecdcb9; }

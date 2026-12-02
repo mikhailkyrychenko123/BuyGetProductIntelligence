@@ -19,6 +19,9 @@ function showView(view) {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
+  if (view === "rakuten") loadRakutenWorkspace();
+  if (view === "operator" && profile?.role === "operator") loadPortfolio().catch(showError);
+  if (view === "activity" && byId("rakutenReportPanel").open) loadRakutenReport().catch(showError);
 }
 const eventLabels = {
   page_viewed: "Page view", product_viewed: "Product view", page_engagement: "Active engagement",
@@ -156,7 +159,17 @@ async function analytics() {
     caption.textContent = "Daily activity (UTC)";
     daily.append(caption, table(["Day", "Views", "Saves", "Cart adds", "Purchases"],
       activity.map((row) => [row.day, row.views, row.saves, row.cart_adds, row.purchases])));
-    byId("analytics").append(daily);
+    const series = document.createElement("select");
+    for (const [label, key] of [["Product views", "views"], ["Partner clicks", "clicks"], ["Saves", "saves"], ["Cart adds", "cart_adds"], ["Confirmed orders", "purchases"]]) {
+      series.add(new Option(label, key));
+    }
+    const label = document.createElement("label");
+    label.append("Daily activity (UTC)", series);
+    const chart = document.createElement("div");
+    const draw = () => chart.replaceChildren(metricChart(activity, "day", series.value));
+    series.addEventListener("change", draw);
+    draw();
+    byId("analytics").append(label, chart, daily);
   }
   if (offers.length) byId("analytics").append(table(["Product", "Offer", "Impressions", "Clicks", "Saves"],
     offers.map((row) => [row.product_id, row.offer_id, row.impressions, row.clicks, row.saves])));
@@ -191,6 +204,7 @@ async function analytics() {
 async function select() {
   clearInterval(checkTimer);
   const site = sites.find((record) => record.site_id === byId("sites").value);
+  if (document.querySelector('[data-view="rakuten"][aria-current="page"]')) loadRakutenWorkspace();
   const mode = byId("storeMode");
   mode.hidden = !site;
   if (site) {
@@ -214,6 +228,7 @@ async function select() {
   byId("issuedKey").value = "";
   byId("snippet").value = "";
   byId("wooInstall").hidden = site?.platform !== "woocommerce";
+  byId("consentHelp").hidden = site?.platform !== "custom";
   byId("snippetLabel").textContent = site?.platform === "woocommerce" ? "Connection values" : "Installation code";
   byId("copySnippet").textContent = site?.platform === "woocommerce" ? "Copy connection values" : "Copy installation code";
   byId("affiliateModeHelp").hidden = profile?.role === "merchant";
@@ -223,6 +238,8 @@ async function select() {
     field("enabled").checked = site.enabled;
     field("preview").checked = site.preview === true;
     field("merchant_paused").checked = site.merchant_paused === true;
+    field("analytics_enabled").checked = site.analytics_enabled !== false;
+    field("layout").value = site.layout || "carousel";
     field("merchants").value = site.merchants.join(", ");
     field("rules").value = JSON.stringify(site.rules, null, 2);
     field("default_rule_enabled").checked = Boolean(site.default_rule);
@@ -247,9 +264,10 @@ async function select() {
 async function load(id) {
   profile = await admin("profile");
   const merchant = profile.role === "merchant";
+  byId("operatorSecurity").hidden = merchant;
   byId("giftPromotions").hidden = merchant;
   byId("merchantCatalogPanel").hidden = !merchant;
-  byId("portfolio").hidden = merchant;
+  byId("operatorView").hidden = merchant;
   byId("partnersView").hidden = merchant;
   byId("workspaceTitle").textContent = merchant ? "Store workspace" : "Operator workspace";
   byId("workspaceDescription").textContent = merchant
@@ -265,6 +283,7 @@ async function load(id) {
   await select();
   byId("workspace").hidden = false;
   byId("loginForm").hidden = true;
+  byId("registration").hidden = true;
   byId("signOut").hidden = false;
   showView(!merchant && !byId("sites").value ? "configuration" : "installation");
   if (merchant) {
@@ -272,9 +291,267 @@ async function load(id) {
     byId("partnerPicker").textContent = "Partners are managed by your BuyGet operator.";
     return;
   }
-  if (byId("portfolio").open) await loadPortfolio();
   await loadPartnerCatalogs();
 }
+
+let rakutenWorkspace;
+let rakutenRequest = 0;
+let rakutenPage = 1;
+const rakutenSite = () => byId("sites").value;
+const rakutenEndpoint = (site) => `rakuten-workspace?site=${encodeURIComponent(site)}`;
+
+async function loadRakutenWorkspace() {
+  const request = ++rakutenRequest;
+  const site = rakutenSite();
+  const status = byId("rakutenWorkspaceStatus");
+  rakutenWorkspace = null;
+  byId("rakutenWorkspaceRows").replaceChildren();
+  byId("rakutenFeedStatus").textContent = "";
+  byId("rakutenSwitch").disabled = true;
+  byId("rakutenWorkspaceCount").textContent = "";
+  byId("rakutenQueueAll").disabled = true;
+  byId("rakutenPrev").disabled = true;
+  byId("rakutenNext").disabled = true;
+  byId("rakutenPageLabel").textContent = "";
+  byId("rakutenChannel").hidden = !site;
+  status.textContent = site ? "Loading advertiser workspace…" : "Select a saved store first.";
+  if (!site) return;
+  try {
+    const data = await admin(rakutenEndpoint(site));
+    if (request !== rakutenRequest) return;
+    rakutenWorkspace = data;
+    const market = byId("rakutenMarket");
+    const selectedMarket = market.value;
+    const markets = [...new Set(Object.values(data.directory).map((row) => row.market))].sort();
+    market.replaceChildren(new Option("All markets", ""), ...markets.map((name) => new Option(name)));
+    if (markets.includes(selectedMarket)) market.value = selectedMarket;
+    byId("rakutenSwitch").disabled = data.offer_source !== "own" && !data.sftp_configured;
+    byId("rakutenFeedStatus").textContent = data.sftp_configured
+      ? "Private feed catalog connected. Imports are shown separately from partnership status."
+      : "A private SFTP catalog can be connected by the BuyGet operator.";
+    byId("rakutenChannel").elements.sid.value = data.sid;
+    status.textContent = Object.keys(data.directory).length ? "" : "The advertiser directory is unavailable on this server.";
+    renderRakutenWorkspace();
+  } catch (error) {
+    if (request === rakutenRequest) status.textContent = error.message;
+  }
+}
+
+function rakutenMatches() {
+  if (!rakutenWorkspace) return [];
+  const {directory, partners, queued, feeds} = rakutenWorkspace;
+  const filter = byId("rakutenFilter").value;
+  const search = byId("rakutenSearch").value.trim().toLowerCase();
+  const market = byId("rakutenMarket").value;
+  const shipping = byId("rakutenShipping").value.trim().toLowerCase();
+  const feed = byId("rakutenFeedFilter").value;
+  return [...new Set([...Object.keys(directory), ...Object.keys(partners), ...Object.keys(queued)])]
+    .map((mid) => ({mid, name: partners[mid]?.name || directory[mid]?.name || `MID ${mid}`,
+      status: partners[mid]?.status || (rakutenWorkspace.relationships_complete ? "not-applied" : "unknown"),
+      state: queued[mid], feed: directory[mid]?.feed_offered, imported: feeds[mid],
+      market: directory[mid]?.market || "Unknown", shipping: directory[mid]?.ships_to || "Unknown"}))
+    .filter((row) => (!search || `${row.name} ${row.mid}`.toLowerCase().includes(search)) &&
+      (!market || row.market === market) && (!shipping || row.shipping.toLowerCase().includes(shipping)) &&
+      (!feed || (feed === "imported" ? row.imported : row.feed || row.imported)) &&
+      (filter === "all" || row.status === filter
+      || (filter === "queued" && row.state)))
+    .sort((a, b) => (a.state === "reviewed") - (b.state === "reviewed") || a.name.localeCompare(b.name));
+}
+
+async function changeRakutenQueue(mids, state) {
+  const site = rakutenSite();
+  try {
+    await admin(rakutenEndpoint(site), {action: "queue", mids, state});
+    if (site === rakutenSite()) await loadRakutenWorkspace();
+  } catch (error) {
+    if (site === rakutenSite()) byId("rakutenWorkspaceStatus").textContent = error.message;
+  }
+}
+
+function rakutenCandidate(row) {
+  return ["not-applied", "unknown", "temp-decline", "temp-remove", "self-removed"].includes(row.status);
+}
+
+const rakutenDashboard = "https://publisher.rakutenadvertising.com/";
+let rakutenApplication;
+
+function directRakutenOffer(value, mid) {
+  try {
+    const url = new URL(value);
+    if (url.origin !== new URL(rakutenDashboard).origin || url.username || url.password ||
+        !new RegExp(`^/advertisers/${mid}/offers/[0-9]+/details/?$`).test(url.pathname)) return "";
+    return url.origin + url.pathname;
+  } catch { return ""; }
+}
+
+function openRakutenApplication(row) {
+  const dialog = byId("rakutenApplyDialog");
+  const key = `buyget:rakuten-offer:${rakutenSite()}:${rakutenWorkspace.sid}:${row.mid}`;
+  rakutenApplication = {key, mid: row.mid};
+  let saved = "";
+  try { saved = directRakutenOffer(localStorage.getItem(key), row.mid); } catch { /* Storage can be disabled. */ }
+  const offer = saved || (row.mid === "53966"
+    ? "https://publisher.rakutenadvertising.com/advertisers/53966/offers/1925013/details" : "");
+  byId("rakutenApplyTitle").textContent = `Apply to ${row.name}`;
+  byId("rakutenApplyDetails").textContent = `MID ${row.mid} · ${row.market} · SID ${rakutenWorkspace.sid || "select your channel in Rakuten"}`;
+  byId("rakutenOfferUrl").value = offer;
+  byId("rakutenApplyOpen").href = offer || rakutenDashboard;
+  byId("rakutenOfferLinkStatus").textContent = offer ? "Ready to open this offer in Rakuten."
+    : "Paste a direct offer URL, or copy the MID to find the advertiser in Rakuten.";
+  byId("rakutenApplyCopy").dataset.mid = row.mid;
+  dialog.showModal();
+}
+byId("rakutenOfferLinkForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const {key, mid} = rakutenApplication;
+  const input = byId("rakutenOfferUrl");
+  const status = byId("rakutenOfferLinkStatus");
+  const value = input.value.trim();
+  const url = directRakutenOffer(value, mid);
+  if (value && !url) {
+    status.textContent = `Use a Rakuten offer details URL for MID ${mid}.`;
+    return;
+  }
+  byId("rakutenApplyOpen").href = url || rakutenDashboard;
+  try {
+    if (url) localStorage.setItem(key, url);
+    else localStorage.removeItem(key);
+    status.textContent = url ? "Direct offer link saved." : "Saved link removed.";
+  } catch { status.textContent = "Link updated for this dialog. Browser storage is unavailable."; }
+});
+byId("rakutenApplyCopy").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const mid = button.dataset.mid;
+  try { await navigator.clipboard.writeText(mid); button.textContent = `Copied MID ${mid}`; }
+  catch { button.textContent = `Search for MID ${mid}`; }
+});
+
+function renderRakutenWorkspace() {
+  const matches = rakutenMatches();
+  const output = byId("rakutenWorkspaceRows");
+  output.replaceChildren();
+  byId("rakutenQueueAll").disabled = !matches.some((row) => rakutenCandidate(row) && !row.state);
+  byId("rakutenWorkspaceCount").textContent = `${matches.length.toLocaleString("en-US")} matches · ${Object.keys(rakutenWorkspace.queued).length} in queue`;
+  const pageSize = Number(byId("rakutenPageSize").value);
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+  rakutenPage = Math.min(rakutenPage, pages);
+  byId("rakutenPrev").disabled = rakutenPage === 1;
+  byId("rakutenNext").disabled = rakutenPage === pages;
+  byId("rakutenPageLabel").textContent = `Page ${rakutenPage} of ${pages}`;
+  const button = (label, run) => {
+    const element = document.createElement("button");
+    element.type = "button";
+    element.textContent = label;
+    element.addEventListener("click", run);
+    return element;
+  };
+  for (const row of matches.slice((rakutenPage - 1) * pageSize, rakutenPage * pageSize)) {
+    const card = document.createElement("article");
+    card.className = "rakuten-advertiser";
+    const info = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = row.name;
+    const meta = document.createElement("small");
+    const statuses = {active: "Active partnership", pending: "Pending in Rakuten", "not-applied": "No recorded application", unknown: "Status unknown"};
+    meta.textContent = [`MID ${row.mid}`, row.market, statuses[row.status] || row.status.replaceAll("-", " "),
+      row.state === "reviewed" ? "Reviewed in BuyGet" : row.state === "queued" ? "Queued" : "",
+      row.imported ? `Feed imported ${new Date(row.imported).toLocaleDateString("en-US")}`
+        : row.feed ? "Feed offered · access not verified" : ""].filter(Boolean).join(" · ");
+    info.append(name, meta);
+    const actions = document.createElement("div");
+    actions.className = "rakuten-actions";
+    if (rakutenCandidate(row)) actions.append(button("Apply", () => {
+      byId("rakutenApplyCopy").textContent = "Copy advertiser MID";
+      openRakutenApplication(row);
+    }));
+    if (row.state) {
+      const link = document.createElement("a");
+      link.href = "https://publisher.rakutenadvertising.com/";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Open Rakuten ↗";
+      actions.append(button("Copy MID", async () => {
+        try {
+          await navigator.clipboard.writeText(row.mid);
+          byId("rakutenWorkspaceStatus").textContent = `MID ${row.mid} copied. Search for it in Rakuten → Find Advertisers.`;
+        } catch { byId("rakutenWorkspaceStatus").textContent = `Search for MID ${row.mid} in Rakuten.`; }
+      }), link);
+      if (row.state !== "reviewed") actions.append(button("Mark reviewed", () => changeRakutenQueue([row.mid], "reviewed")));
+      actions.append(button("Remove", () => changeRakutenQueue([row.mid], "remove")));
+    } else if (rakutenCandidate(row)) {
+      actions.append(button("Add to queue", () => changeRakutenQueue([row.mid], "queued")));
+    }
+    card.append(info, actions);
+    output.append(card);
+  }
+}
+byId("rakutenPrev").addEventListener("click", () => { rakutenPage--; renderRakutenWorkspace(); });
+byId("rakutenNext").addEventListener("click", () => { rakutenPage++; renderRakutenWorkspace(); });
+
+byId("rakutenQueueAll").addEventListener("click", async () => {
+  const site = rakutenSite();
+  const mids = rakutenMatches().filter((row) => rakutenCandidate(row) && !row.state).map((row) => row.mid);
+  byId("rakutenQueueAll").disabled = true;
+  for (let offset = 0; offset < mids.length; offset += 1000) {
+    try { await admin(rakutenEndpoint(site), {action: "queue", mids: mids.slice(offset, offset + 1000), state: "queued"}); }
+    catch (error) {
+      if (site === rakutenSite()) {
+        await loadRakutenWorkspace();
+        byId("rakutenWorkspaceStatus").textContent = error.message;
+      }
+      return;
+    }
+    if (site !== rakutenSite()) return;
+  }
+  byId("rakutenFilter").value = "queued";
+  rakutenPage = 1;
+  await loadRakutenWorkspace();
+});
+for (const id of ["rakutenFilter", "rakutenSearch", "rakutenMarket", "rakutenShipping", "rakutenFeedFilter", "rakutenPageSize"]) byId(id).addEventListener("input", () => {
+  rakutenPage = 1;
+  if (rakutenWorkspace) renderRakutenWorkspace();
+});
+let rakutenSwitchRequest;
+byId("rakutenSwitch").addEventListener("click", () => {
+  if (!rakutenWorkspace) return;
+  const {offer_source, sid, partners, feeds} = rakutenWorkspace;
+  const source = offer_source === "own" ? "shared" : "own";
+  const eligible = Object.keys(feeds).filter((mid) => partners[mid]?.status === "active" && partners[mid]?.advertiser_status !== "inactive").length;
+  rakutenSwitchRequest = {site: rakutenSite(), source};
+  byId("rakutenSourceSummary").textContent = source === "own"
+    ? `Use product links from SID ${sid}. ${eligible} imported advertiser feeds match active partnerships.`
+    : "Switch the storefront back to the shared BuyGet catalog.";
+  const dialog = byId("rakutenSourceDialog");
+  dialog.returnValue = "";
+  dialog.showModal();
+});
+byId("rakutenSourceDialog").addEventListener("close", async (event) => {
+  if (event.currentTarget.returnValue !== "confirm") return;
+  const {site, source} = rakutenSwitchRequest;
+  if (site !== rakutenSite()) return;
+  try {
+    await admin(rakutenEndpoint(site), {action: "source", source});
+    if (site === rakutenSite()) await loadRakutenWorkspace();
+  } catch (error) {
+    if (site === rakutenSite()) byId("rakutenWorkspaceStatus").textContent = error.message;
+  }
+});
+byId("rakutenChannel").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(event.currentTarget));
+  event.currentTarget.elements.token.value = "";
+  const site = rakutenSite();
+  const button = event.submitter;
+  button.disabled = true;
+  const status = byId("rakutenWorkspaceStatus");
+  status.textContent = "Reading Rakuten partnership statuses…";
+  try {
+    await admin(rakutenEndpoint(site), {action: "sync", ...body});
+    if (site === rakutenSite()) await loadRakutenWorkspace();
+  } catch (error) {
+    if (site === rakutenSite()) status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
 
 async function loadPartnerCatalogs() {
   try {
@@ -298,12 +575,19 @@ async function loadPartnerCatalogs() {
 }
 
 function partnerCategories(category) {
+  const english = {
+    "Дизайн": "Design", "Дом и ремонт": "Home & Improvement",
+    "Кибербезопасность": "Cybersecurity", "Лотереи": "Lotteries",
+    "Маркетплейсы": "Marketplaces", "Напитки": "Beverages",
+    "Подарочные карты": "Gift Cards", "Украшения и часы": "Jewelry & Watches",
+  };
+  const label = (value) => english[value.trim()] || value.trim();
   if (!category) return ["Uncategorized"];
   try {
     const list = JSON.parse(category);
-    if (Array.isArray(list) && list.some((value) => typeof value === "string" && value)) return list.filter((value) => typeof value === "string" && value);
+    if (Array.isArray(list) && list.some((value) => typeof value === "string" && value)) return list.filter((value) => typeof value === "string" && value.trim()).map(label);
   } catch { /* CSV snapshots use plain category names. */ }
-  return [category];
+  return [label(category)];
 }
 
 function renderCatalogSummary() {
@@ -325,6 +609,9 @@ function renderCatalogSummary() {
     button.textContent = partner.name;
     button.addEventListener("click", () => {
       catalogPartner = partner;
+      byId("rakutenHistory").open = false;
+      byId("rakutenHistory").hidden = partner.network !== "rakuten";
+      byId("rakutenHistoryRows").replaceChildren();
       byId("partnerItems").hidden = false;
       byId("partnerItemsTitle").textContent = partner.name;
       byId("catalogSearch").reset();
@@ -420,10 +707,53 @@ function renderPartnerPicker() {
   }));
 }
 
+function metricChart(rows, label, metric) {
+  const chart = document.createElement("ol");
+  chart.className = "metric-chart";
+  const max = Math.max(1, ...rows.map((row) => row[metric] || 0));
+  for (const row of rows) {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = row[label];
+    const bar = document.createElement("meter");
+    bar.max = max;
+    bar.value = row[metric] || 0;
+    bar.setAttribute("aria-label", row[label]);
+    const value = document.createElement("strong");
+    value.textContent = bar.value.toLocaleString("en-US");
+    item.append(name, bar, value);
+    chart.append(item);
+  }
+  return chart;
+}
+
+let portfolioRequest = 0;
 async function loadPortfolio() {
-  const stores = await admin("overview");
+  const request = ++portfolioRequest;
+  const data = await admin(`overview?days=${byId("portfolioDays").value}`);
+  if (request !== portfolioRequest) return;
+  const search = byId("portfolioSearch").value.trim().toLowerCase();
+  const verification = byId("portfolioStatus").value;
+  const platform = byId("portfolioPlatform").value;
+  const source = byId("portfolioSource").value;
+  const stores = data.filter((store) => `${store.site_id} ${store.origin}`.toLowerCase().includes(search) &&
+    (!platform || store.platform === platform) && (!source || store.offer_source === source) &&
+    (verification === "all" || Boolean(store.widget_verified) === (verification === "verified")));
   const display = byId("portfolioStores");
-  display.replaceChildren(...stores.map((store) => {
+  const cards = document.createElement("div");
+  cards.className = "setup-route";
+  for (const [label, key] of [["Stores", null], ["Sessions", "sessions"], ["Partner clicks", "clicks"], ["Confirmed orders", "orders"]]) {
+    const tile = document.createElement("div");
+    const count = key ? stores.reduce((total, store) => total + store[key], 0) : stores.length;
+    const value = document.createElement("strong");
+    value.textContent = count.toLocaleString("en-US");
+    tile.append(value, document.createTextNode(label));
+    cards.append(tile);
+  }
+  const heading = document.createElement("h3");
+  heading.textContent = "Top stores by partner clicks";
+  const chart = metricChart([...stores].sort((a, b) => b.clicks - a.clicks).slice(0, 10), "site_id", "clicks");
+  display.replaceChildren(cards, heading, chart, ...stores.map((store) => {
     const row = document.createElement("article");
     row.className = "portfolio-store";
     const label = document.createElement("button");
@@ -432,12 +762,13 @@ async function loadPortfolio() {
     label.addEventListener("click", () => {
       byId("sites").value = store.site_id;
       select().catch(showError);
+      showView("activity");
     });
     const state = store.paused ? "Paused by merchant" : !store.enabled ? "Off" : store.preview ? "Preview" : "Live";
     const value = document.createElement("p");
     value.textContent = `${store.origin} · ${store.platform} · ${state}`;
     const health = document.createElement("small");
-    health.textContent = `${store.catalogs} catalogs · ${store.sessions} sessions · ${store.events} events · ${store.widget_verified ? "Installation verified" : "Installation not verified"}`;
+    health.textContent = `${store.offer_source === "own" ? "Own Rakuten links" : "Shared links"} · ${store.views} views · ${store.clicks} clicks · ${store.orders} orders · ${store.widget_verified ? "Installation verified" : "Installation not verified"}`;
     row.append(label, value, health);
     return row;
   }));
@@ -489,12 +820,111 @@ byId("sites").addEventListener("change", () => {
 });
 byId("refresh").addEventListener("click", () => analytics().catch(showError));
 byId("reportDays").addEventListener("change", () => analytics().catch(showError));
+async function loadRakutenReport() {
+  const site = byId("sites").value;
+  const days = byId("reportDays").value;
+  const form = byId("rakutenReportForm");
+  form.hidden = true;
+  const output = byId("rakutenReportTotals");
+  output.textContent = "Loading Rakuten figures…";
+  if (!site) { output.textContent = "Select a store first."; return; }
+  const data = await admin(`rakuten-report?site=${encodeURIComponent(site)}&days=${days}`);
+  if (site !== byId("sites").value || days !== byId("reportDays").value) return;
+  form.dataset.sid = data.sid;
+  form.hidden = !data.sid;
+  if (!data.sid) { output.textContent = "Connect your Rakuten SID to import a channel report."; return; }
+  if (!data.totals.length) { output.textContent = `No imported transactions for SID ${data.sid} in this period.`; return; }
+  output.replaceChildren(table(["Currency", "Transaction rows", "Net sales", "Reported commission"],
+    data.totals.map((row) => [row.currency, row.transactions, row.sales, row.commission])));
+  if (data.products?.length) {
+    const list = document.createElement("details");
+    const heading = document.createElement("summary");
+    heading.textContent = "Rakuten transactions by advertiser and SKU";
+    list.append(heading, table(["MID", "SKU", "Currency", "Transactions", "Net sales", "Reported commission"],
+      data.products.map((row) => [row.mid, row.sku || "—", row.currency, row.transactions, row.sales, row.commission])));
+    output.append(list);
+  }
+}
+byId("rakutenReportPanel").addEventListener("toggle", (event) => {
+  if (event.currentTarget.open) loadRakutenReport().catch(showError);
+});
+byId("reportDays").addEventListener("change", () => {
+  if (byId("rakutenReportPanel").open) loadRakutenReport().catch(showError);
+});
+byId("rakutenReportForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const site = byId("sites").value;
+  const status = byId("rakutenReportMessage");
+  event.submitter.disabled = true;
+  try {
+    const data = await admin(`rakuten-report?site=${encodeURIComponent(site)}`, {sid: form.dataset.sid, csv: form.elements.csv.value});
+    if (site !== byId("sites").value) return;
+    form.reset();
+    status.textContent = `${data.imported} transaction rows imported.`;
+    await loadRakutenReport();
+  } catch (error) { status.textContent = error.message; }
+  finally { event.submitter.disabled = false; }
+});
 setInterval(() => {
   if (byId("live").checked && !document.hidden) analytics().catch(showError);
 }, 10000);
 byId("loginForm").addEventListener("submit", (event) => {
   event.preventDefault();
   load().catch((error) => { byId("signInStatus").textContent = error.message; });
+});
+byId("registerForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const registration = event.currentTarget;
+  const button = event.submitter;
+  const status = byId("registerStatus");
+  button.disabled = true;
+  status.textContent = "Creating your workspace…";
+  try {
+    const response = await fetch(new URL("register", appRoot), {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(new FormData(registration))),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    byId("adminToken").value = result.merchant_key;
+    byId("registrationKey").value = result.merchant_key;
+    byId("registrationKeyPanel").hidden = false;
+    status.textContent = "Workspace created. If it does not open, use Open console to retry.";
+    await load(result.site_id);
+    showView("installation");
+    byId("copyRegistrationKey").focus();
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+byId("copyRegistrationKey").addEventListener("click", async () => {
+  const input = byId("registrationKey");
+  try {
+    await navigator.clipboard.writeText(input.value);
+    byId("keyCopyStatus").textContent = "Key copied. Save it to sign in again.";
+  } catch {
+    input.type = "text";
+    input.select();
+    byId("keyCopyStatus").textContent = "Copy the selected key and store it securely.";
+  }
+});
+byId("operatorPasswordForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const status = byId("operatorPasswordStatus");
+  const {password, confirmation} = Object.fromEntries(new FormData(event.currentTarget));
+  const passwordForm = event.currentTarget;
+  if (password !== confirmation) {
+    status.textContent = "The passwords do not match.";
+    return;
+  }
+  event.submitter.disabled = true;
+  try {
+    await admin("operator-password", {password});
+    byId("adminToken").value = password;
+    passwordForm.reset();
+    status.textContent = "Password changed. Use the new password next time you sign in.";
+  } catch (error) { status.textContent = error.message; }
+  finally { event.submitter.disabled = false; }
 });
 byId("signOut").addEventListener("click", () => {
   byId("adminToken").value = "";
@@ -504,13 +934,36 @@ for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => showView(button.dataset.view));
 }
 byId("catalogCategory").addEventListener("change", renderCatalogSummary);
+byId("rakutenHistory").addEventListener("toggle", async (event) => {
+  if (!event.currentTarget.open || catalogPartner?.network !== "rakuten") return;
+  const partner = catalogPartner;
+  const output = byId("rakutenHistoryRows");
+  output.textContent = "Loading product history…";
+  try {
+    const rows = await admin(`rakuten-history?mid=${encodeURIComponent(partner.id)}`);
+    if (catalogPartner !== partner) return;
+    const value = (raw, kind) => {
+      if (!raw) return "—";
+      if (kind !== "price") return raw;
+      const price = JSON.parse(raw);
+      return [price.sale ? `${price.sale} (sale)` : price.retail, price.currency].filter(Boolean).join(" ");
+    };
+    if (!rows.length) output.textContent = "No changes recorded yet. Import a full snapshot to start recording.";
+    else output.replaceChildren(table(["Snapshot time", "Product", "SKU", "Change", "Before", "After"],
+      rows.map((row) => [new Date(row.observed_at).toLocaleString("en-US"), row.title, row.sku, row.change_type,
+        value(row.before_value, row.change_type), value(row.after_value, row.change_type)])));
+  } catch (error) {
+    if (catalogPartner === partner) output.textContent = error.message;
+  }
+});
 byId("catalogSearch").addEventListener("submit", (event) => { event.preventDefault(); loadCatalogItems(1); });
 byId("catalogSearch").elements.namedItem("kind").addEventListener("change", () => loadCatalogItems(1));
 byId("catalogPrevious").addEventListener("click", () => loadCatalogItems(catalogPage - 1));
 byId("catalogNext").addEventListener("click", () => loadCatalogItems(catalogPage + 1));
-byId("portfolio").addEventListener("toggle", () => {
-  if (byId("portfolio").open && profile?.role === "operator") loadPortfolio().catch(showError);
-});
+for (const id of ["portfolioDays", "portfolioSearch", "portfolioStatus", "portfolioPlatform", "portfolioSource"]) {
+  byId(id).addEventListener("change", () => loadPortfolio().catch(showError));
+}
+for (const button of document.querySelectorAll("[data-jump]")) button.addEventListener("click", () => showView(button.dataset.jump));
 byId("refreshPortfolio").addEventListener("click", () => loadPortfolio().catch(showError));
 byId("copySnippet").addEventListener("click", async () => {
   if (!byId("snippet").value) return;
@@ -526,8 +979,17 @@ byId("makeConnection").addEventListener("click", async () => {
   start.disabled = true;
   clearInterval(checkTimer);
   try {
+    const store = sites.find((record) => record.site_id === site);
+    const raw = byId("connectionPath").value.trim();
+    if (!store || (!raw.startsWith("/") && !/^https?:\/\//i.test(raw))) {
+      throw new Error("Enter the full product URL or a path starting with /.");
+    }
+    const target = new URL(raw, store.origin);
+    if (target.origin !== store.origin || target.username || target.password) {
+      throw new Error("Use a product URL on " + store.origin + ".");
+    }
     const response = await admin(`connection?site=${encodeURIComponent(site)}`, {
-      product_path: byId("connectionPath").value.trim(),
+      product_path: target.pathname + target.search,
     });
     if (byId("sites").value !== site) return;
     const link = byId("testConnectionLink");
@@ -550,7 +1012,9 @@ async function checkConnection(showUnstarted = true) {
       clearInterval(checkTimer);
       const bits = ["SDK connected", response.mount_found ? "Widget container found" : "Widget container missing",
         response.product_detected ? `Product detected${response.product_id ? ` · ${response.product_id}` : ""}` : "Product ID missing"];
-      result.textContent = bits.join(" · ");
+      const fix = response.mount_found && response.product_detected ? "Installation verified."
+        : "Check that the product marker and widget container from the installation code are on this page, then create a new test link.";
+      result.textContent = bits.join(" · ") + ". " + fix;
       result.dataset.state = response.mount_found && response.product_detected ? "passed" : "needs-attention";
       checkedProduct = response.product_id || "";
       byId("ruleFromConnection").hidden = !checkedProduct;
@@ -638,12 +1102,19 @@ function renderRefreshStatus(result) {
   const button = byId("startPartnerRefresh");
   button.disabled = !result.available || result.status === "running";
   const status = byId("partnerRefreshStatus");
+  byId("syncRakutenSftp").disabled = !result.sftp_configured || result.status === "running";
+  byId("sftpSetupStatus").textContent = result.sftp_configured ? "" : "SFTP requires server setup.";
+  const feeds = byId("sftpFeedResults");
+  feeds.replaceChildren();
+  if (result.feeds?.length) feeds.append(table(["Feed", "Status", "Products"],
+    result.feeds.map((feed) => [feed.feed, feed.status, feed.products ?? "—"])));
   if (!result.available) status.textContent = "The Rakuten catalog worker is unavailable on this server.";
   else if (result.status === "idle") status.textContent = "";
   else if (result.status === "running") status.textContent = "Refreshing Rakuten data. You can use the rest of the console while this runs.";
   else if (result.status === "error") status.textContent = result.error;
   else {
-    const unit = {products: "reported matches", creatives: "text links and banners", partnerships: "active advertisers"}[result.action];
+    const unit = {products: "reported matches", creatives: "text links and banners", partnerships: "active advertisers",
+      sftp: "imported feeds"}[result.action];
     status.textContent = `${result.status === "partial" ? "Partial refresh" : "Refresh complete"} · ${result.count} ${unit}${result.pages ? ` · ${result.pages} pages` : ""}`;
   }
 }
@@ -664,6 +1135,18 @@ async function readRefreshStatus() {
 }
 byId("partnerRefreshPanel").addEventListener("toggle", () => {
   if (byId("partnerRefreshPanel").open) readRefreshStatus();
+});
+byId("syncRakutenSftp").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    renderRefreshStatus(await admin("partner-refresh", {action: "sftp"}));
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(readRefreshStatus, 3000);
+  } catch (error) {
+    byId("partnerRefreshStatus").textContent = error.message;
+    button.disabled = false;
+  }
 });
 refreshForm.elements.namedItem("action").addEventListener("change", (event) => {
   const partners = event.target.value === "partnerships";
@@ -748,6 +1231,7 @@ form.addEventListener("submit", async (event) => {
     delete body.default_rule_title;
     delete body.default_rule_keywords;
     body.enabled = field("enabled").checked;
+    body.analytics_enabled = field("analytics_enabled").checked;
     body.preview = field("preview").checked;
     if (profile?.role === "merchant") {
       body.merchant_paused = field("merchant_paused").checked;

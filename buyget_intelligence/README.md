@@ -13,6 +13,22 @@ The demo uses the existing Rakuten database in read-only mode. No network API to
 
 ## Merchant setup
 
+### CJ Shopping feeds
+
+List an advertiser's available feeds from the repository root:
+
+```powershell
+python rakuten_catalog/cj_feed.py --company YOUR_CJ_CID --advertiser 6260179
+```
+
+Choose a feed Ad ID from the results and import it into the existing shared catalog:
+
+```powershell
+python rakuten_catalog/cj_feed.py --company YOUR_CJ_CID --advertiser 6260179 --feed FEED_AD_ID --pid YOUR_CJ_PID --db rakuten_catalog/data/rakuten_catalog.sqlite3
+```
+
+The importer prompts for the CJ Personal Access Token or reads `BUYGET_CJ_TOKEN` from the process environment. Repeating the import replaces this feed's snapshot. Use the PID for the intended storefront placement. The operator can then assign `cj:6260179` in Store settings after checking approval and the destination links in preview. This importer covers Shopping feeds of up to 10,000 records and keeps the original CJ click URL.
+
 Create a store record with its exact storefront origin, local widget selector and platform. Pick eligible partner catalogs from the list. IDs include the network, such as `rakuten:44432` and `cj:123456`. Old numeric IDs continue to identify Rakuten. Partner API credentials belong to the BuyGet operator.
 
 An operator can issue a single store-scoped merchant key. It is shown once on issue and stored only as a hash. Reissuing replaces the previous key. Merchants use the same console with their key and can view only their store, preview saved rules, edit rule settings and view reporting. Partner approval, origin, preview/live mode and server signing keys remain operator-controlled. Use the product-rule form for standard edits and the advanced JSON editor for batch changes.
@@ -34,6 +50,34 @@ Use stable product IDs. Product JSON-LD with a SKU or productID is the fallback.
 For WooCommerce, select WooCommerce in Store settings and download the installable plugin ZIP from Connection. Upload and activate it in WordPress and copy the BuyGet server URL and Site ID into Settings → BuyGet Intelligence. The classic product template mounts automatically and the shortcode `[buyget_offers]` is available for custom templates. The plugin sends the WooCommerce product ID, title, product URL and native checkout URL. In Connection, enter the product page path and open the generated test link. The console checks whether the SDK identified the shop's product and found the configured widget container.
 
 ## Partner destinations
+
+### Rakuten Product Catalog over SFTP
+
+Configure an OpenSSH host alias named `rakuten-catalog` for the BuyGet service account, with unattended authentication and Rakuten's verified host key in that account's known hosts. Set `BUYGET_RAKUTEN_SFTP_SID` in the BuyGet service environment. Optional variables are `BUYGET_RAKUTEN_SFTP_HOST` (alias override) and `BUYGET_RAKUTEN_SFTP_DIR` (remote directory, default `.`).
+
+Use **Partners → Refresh Rakuten data → Check and import SFTP feeds** for an on-demand run. For scheduled refreshes, use the same service account and catalog database to run this command via a systemd timer or cron:
+
+```sh
+python3 rakuten_catalog/sync_sftp.py --host rakuten-catalog --sid YOUR_SID --db /path/to/rakuten_catalog.sqlite3
+```
+
+The sync lists full snapshots for the chosen SID, downloads them to a temporary directory, and imports only newer snapshots by the feed header time. A failed file keeps its previously imported snapshot. Missing remote files do not delete catalogs. Product history records changes observed in accepted snapshots and is visible under each Rakuten partner. It does not infer sales from availability.
+
+### Store-owned Rakuten channels
+
+In **Rakuten Partnerships**, enter the storefront's Rakuten SID and that channel's Bearer token to sync active partners. BuyGet stores the SID and returned partner IDs, and uses the token only for the request. The advertiser directory uses the existing `rakuten_catalog/data/advertisers.csv`; supply this file in the release if it is excluded from Git. The queue belongs to the BuyGet store and is cleared when changing from one connected SID to another. Apply and accept each advertiser's terms in Rakuten. “Reviewed” describes a local queue action.
+
+To enable a private product catalog, provision a fresh SQLite file per store and SID using `rakuten_catalog.server.init_db()` with `RAKUTEN_CATALOG_DB` set to its absolute path and `rakuten_catalog` on the Python module path. Configure a separate OpenSSH alias and schedule `sync_sftp.py` with this file and that store's SID. Store the manifest outside Git and set `BUYGET_RAKUTEN_WORKSPACE_MANIFEST` to its path in the BuyGet service environment:
+
+```json
+{"my-store": {"sid": "123456", "database": "/var/lib/buyget/rakuten/my-store-123456.sqlite3"}}
+```
+
+Check that the token, SFTP export and approved storefront placement belong to the same channel before provisioning. Use separate database files for each store. The storefront uses the intersection of the last synced active partnerships and the private snapshot list when that catalog is provisioned. Existing store rules and Preview mode still apply.
+
+The operator explicitly approves settling a live storefront on either source. A store can switch while in Preview. After selecting its own source, BuyGet pins the SID and suppresses partner offers if the private catalog is unavailable or the synced SID changes. Select Shared explicitly to return to the BuyGet catalog.
+
+In **Analytics → Rakuten transactions and commission**, use the connected SID's Signature Orders report. Export the Transaction ID column, normalize the CSV headers to `transaction_id,date,mid,sku,currency,sales,commission`, and use ISO dates and signed amounts. Import in batches under 64 KiB per request. Transaction IDs are scoped by store and SID and repeat imports replace matching rows. Figures stay separate by currency. The report describes channel activity and reported commission, not payout or storefront attribution for shared BuyGet links. The dashboard's partner clicks and store-confirmed orders are separate measurements.
 
 The retailer button opens a normal browser tab at `/v1/go` on the BuyGet domain. The service looks up the current item in an approved catalog for that store and returns a temporary redirect with the original Rakuten product tracking URL unchanged. The route accepts catalog item IDs and ignores user-provided destinations. Preview and paused stores cannot redirect. CJ requires a publisher property and an authenticated import before enabling its own destinations.
 

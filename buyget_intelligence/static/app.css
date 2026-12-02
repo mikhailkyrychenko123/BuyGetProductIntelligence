@@ -96,4 +96,48 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .metric-bar { display: block; margin-top: .5rem; height: .28rem; overflow: hidden; border-radius: 1rem; background: #dce8dd; }
 .metric-bar > span { display: block; height: 100%; background: #3c7854; }
 .console [hidden] { display: none !important; }
+#registration { margin-top: 1rem; }
+#registration summary { cursor: pointer; font-weight: 700; }
+#registerForm { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+#registerForm label { flex: 1 1 16rem; margin: 0; }
+#registrationKeyPanel { margin-block: 1rem; padding: 1rem; border-radius: .75rem; background: #eaf3e4; }
+#registrationKeyPanel p { margin-bottom: 0; }
 .console :focus-visible { outline: 2px solid #388658; outline-offset: 3px; }
+.console { background: #fcf7f2; color: #24201c; }
+.console > header { background: #fff9f0; color: #24201c; border-bottom: 1px solid #e7dfd7; }
+.console > header a { color: #24201c; }
+.console .brand img { object-fit: contain; border-radius: .6rem; }
+.console .console-hero { background: #28221b; color: #fff9f0; }
+.console #signIn, #rakutenQueueAll { background: #ffc04a; color: #24201c; border-color: #956719; }
+[data-panel="rakuten"] { background: #fffdf8; }
+.rakuten-advertiser { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem;
+  padding: .85rem 1rem; margin-block: .55rem; border: 1px solid #e7dfd7; border-radius: .75rem; background: white; }
+.rakuten-advertiser small { display: block; color: #685b4b; }
+.rakuten-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.rakuten-actions a { color: #593b15; font-weight: 700; }
+.setup-route { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: .7rem; list-style: none; margin: 1rem 0; padding: 0; }
+.setup-route > * { display: grid; align-content: start; gap: .4rem; border: 1px solid #e7dfd7; border-radius: .85rem; padding: .85rem; background: #fff8e9; }
+.setup-route strong { font-size: 1.1rem; }
+.setup-route button { justify-self: start; }
+.overview-controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; margin-bottom: .75rem; }
+.overview-controls label { flex: 1 1 10rem; margin: 0; }
+.metric-chart { display: grid; gap: .3rem; max-height: 22rem; overflow: auto; padding: .65rem; background: #fff8e9; list-style: none; border-radius: .75rem; }
+.metric-chart li { display: grid; grid-template-columns: minmax(5rem, 12rem) minmax(2rem, 1fr) auto; gap: .55rem; align-items: center; }
+.metric-chart meter { width: 100%; }
+.metric-chart meter::-webkit-meter-optimum-value { background: #b77d18; }
+.metric-chart meter::-moz-meter-bar { background: #b77d18; }
+.console dialog { color: #24201c; background: #fff9f0; max-width: min(28rem, 80vw); padding: 1.25rem; border: 1px solid #e7dfd7; border-radius: 1rem; box-shadow: 0 16px 50px #24201c30; }
+.console dialog::backdrop { background: #24201c75; }
+.setup-art { display: block; width: 4.5rem; aspect-ratio: 1; background: url("setup-illustrations.png") no-repeat;
+  background-size: 400% 200%; border-radius: .6rem; }
+.setup-icons { display: flex; gap: .6rem; margin-block: .6rem; }
+.art-store { background-position: 0 0; }
+.art-code { background-position: 33.333% 0; }
+.art-verify { background-position: 66.667% 0; }
+.art-offers { background-position: 100% 0; }
+.art-channel { background-position: 0 100%; }
+.art-review { background-position: 33.333% 100%; }
+.art-links { background-position: 66.667% 100%; }
+.art-chart { background-position: 100% 100%; }
+.demo-layouts { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+.demo-layouts a { color: #573b18; border-radius: .55rem; background: #fff1cd; padding: .4rem .65rem; }

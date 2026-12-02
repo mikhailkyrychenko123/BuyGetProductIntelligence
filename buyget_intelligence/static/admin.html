@@ -8,7 +8,7 @@
   <script src="console.js" defer></script>
 </head>
 <body class="console">
-  <header><strong class="brand"><span aria-hidden="true">B</span> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
+  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="40" height="40" alt=""> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
   <main>
     <section class="console-hero">
       <div><h1 id="workspaceTitle">Store workspace</h1><p id="workspaceDescription">Connect a storefront, curate partner offers, and see how shoppers interact.</p></div>
@@ -19,7 +19,27 @@
       <button type="button" id="signOut" hidden>Sign out</button>
     </section>
     <p id="signInStatus" role="status"></p>
+    <details id="registration" class="workspace-panel">
+      <summary>Create a store workspace</summary>
+      <span class="setup-art art-store" aria-hidden="true"></span>
+      <p>Register your storefront, save your access key, and verify the installation on one product page.</p>
+      <form id="registerForm">
+        <label>Storefront origin<input name="origin" type="url" required maxlength="300" placeholder="https://shop.example.com"></label>
+        <label>Platform<select name="platform"><option value="custom">Custom website</option><option value="woocommerce">WooCommerce</option></select></label>
+        <button>Create workspace</button>
+      </form>
+      <p id="registerStatus" role="status"></p>
+    </details>
     <div id="workspace" hidden>
+    <details id="operatorSecurity" class="workspace-panel" hidden>
+      <summary>Change operator password</summary>
+      <form id="operatorPasswordForm">
+        <label>New password<input name="password" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
+        <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" minlength="16" maxlength="256" required></label>
+        <button>Change password</button>
+      </form>
+      <p id="operatorPasswordStatus" role="status"></p>
+    </details>
     <div class="workspace-toolbar">
       <div class="store-context">
         <label>Store<select id="sites"><option value="">New store</option></select></label>
@@ -29,17 +49,68 @@
         <button type="button" data-view="installation" aria-current="page">Connection</button>
         <button type="button" data-view="configuration">Store settings</button>
         <button type="button" data-view="activity">Analytics</button>
+        <button type="button" data-view="operator" id="operatorView" hidden>Store overview</button>
+        <button type="button" data-view="rakuten">Rakuten Partnerships</button>
         <button type="button" data-view="partnerships" id="partnersView" hidden>Partners</button>
       </nav>
     </div>
     <p id="message" role="status"></p>
+    <section class="workspace-panel" data-panel="rakuten" hidden>
+      <h2>Rakuten Partnerships</h2>
+      <div class="setup-icons" aria-hidden="true"><span class="setup-art art-channel"></span><span class="setup-art art-review"></span><span class="setup-art art-links"></span></div>
+      <p>Sync active advertisers for your publisher channel. Select that same channel when applying in Rakuten.</p>
+      <form id="rakutenChannel">
+        <label>Publisher channel SID<input name="sid" inputmode="numeric" pattern="[0-9]{1,20}" required aria-describedby="rakutenCredentialHelp"></label>
+        <label>Channel Bearer token<input name="token" type="password" autocomplete="off" required aria-describedby="rakutenCredentialHelp"></label>
+        <button>Sync partnership statuses</button>
+      </form>
+      <details id="rakutenCredentialHelp"><summary>Where do I find these?</summary>
+        <p>In Rakuten, select the publisher channel for this store and copy its SID from the channel details. Create or copy a Bearer token for that same channel from Rakuten’s API tools. BuyGet uses the token for the sync and clears the field.</p>
+        <p>Product Catalog access is separate. The BuyGet operator connects the SFTP account once Rakuten has enabled it and the advertiser has approved the feed.</p>
+      </details>
+      <p id="rakutenWorkspaceStatus" role="status"></p>
+      <p id="rakutenFeedStatus" class="field-help"></p>
+      <button type="button" id="rakutenSwitch" disabled>Review offer source</button>
+      <dialog id="rakutenSourceDialog">
+        <h3>Change offer source</h3>
+        <p id="rakutenSourceSummary"></p>
+        <form method="dialog"><button value="cancel">Cancel</button><button value="confirm">Confirm switch</button></form>
+      </dialog>
+      <label>Search by advertiser name or MID<input id="rakutenSearch" type="search"></label>
+      <label>Show<select id="rakutenFilter">
+        <option value="all">All advertisers</option><option value="pending">Pending in Rakuten</option>
+        <option value="not-applied">No recorded application</option><option value="unknown">Status unknown</option>
+        <option value="active">Active partnerships</option><option value="queued">Application queue</option>
+      </select></label>
+      <div class="overview-controls">
+        <label>Program market<select id="rakutenMarket"><option value="">All markets</option></select></label>
+        <label>Ships to<input id="rakutenShipping" type="search" placeholder="Country name or code"></label>
+        <label>Feed status<select id="rakutenFeedFilter"><option value="">Any feed status</option><option value="offered">Offered</option><option value="imported">Imported</option></select></label>
+        <label>Rows per page<select id="rakutenPageSize"><option>50</option><option>100</option></select></label>
+      </div>
+      <button type="button" id="rakutenQueueAll">Queue all matching candidates</button>
+      <p id="rakutenWorkspaceCount"></p>
+      <div id="rakutenWorkspaceRows"></div>
+      <div class="overview-controls">
+        <button type="button" id="rakutenPrev">Previous</button><span id="rakutenPageLabel" aria-live="polite"></span>
+        <button type="button" id="rakutenNext">Next</button>
+      </div>
+      <dialog id="rakutenApplyDialog" aria-labelledby="rakutenApplyTitle">
+        <h3 id="rakutenApplyTitle"></h3>
+        <p id="rakutenApplyDetails"></p>
+        <p>Review the current terms in Rakuten for the correct publisher channel. Accept the terms and select <strong>Send Request</strong> there. Afterward, sync partnership statuses here.</p>
+        <form id="rakutenOfferLinkForm">
+          <label>Direct Rakuten offer URL <input id="rakutenOfferUrl" type="url" placeholder="https://publisher.rakutenadvertising.com/advertisers/…/offers/…/details"></label>
+          <button>Save link for this browser</button>
+        </form>
+        <p id="rakutenOfferLinkStatus" role="status"></p>
+        <button type="button" id="rakutenApplyCopy">Copy advertiser MID</button>
+        <a id="rakutenApplyOpen" href="https://publisher.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Continue in Rakuten ↗</a>
+        <form method="dialog"><button>Close</button></form>
+      </dialog>
+    </section>
     <section class="workspace-panel" data-panel="configuration" hidden>
         <h2>Store settings</h2>
-    <details id="portfolio" class="overview-panel" hidden>
-      <summary>Store overview · last 7 days</summary>
-      <button type="button" id="refreshPortfolio">Refresh overview</button>
-      <div id="portfolioStores"></div>
-    </details>
         <form id="settings">
           <label>Store ID<input name="site_id" required placeholder="my-store"></label>
           <label>Storefront origin<input name="origin" type="url" required placeholder="https://shop.example"></label>
@@ -56,6 +127,8 @@
             <div id="merchantCatalogs"></div>
           </fieldset>
           <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="12" required></label>
+          <label>Storefront layout<select name="layout"><option value="carousel">Carousel</option><option value="comparison">Compact comparison</option><option value="bundle">Complete the set</option></select></label>
+          <label class="check"><input name="analytics_enabled" type="checkbox" checked> Enable storefront analytics</label>
           <fieldset>
             <legend>Default product rule</legend>
             <label class="check"><input name="default_rule_enabled" type="checkbox"> Show offers on products without a specific rule</label>
@@ -86,7 +159,22 @@
     </section>
     <section class="workspace-panel" data-panel="installation">
         <h2>Connect your storefront</h2>
-        <p>Install BuyGet on a product page, then open a one-time test link to verify the product ID and widget placement.</p>
+        <ol class="setup-route" aria-label="Setup guide">
+          <li><span class="setup-art art-code" aria-hidden="true"></span><strong>1. Install</strong><span>Copy the code or install the WooCommerce plugin.</span></li>
+          <li><span class="setup-art art-verify" aria-hidden="true"></span><strong>2. Verify</strong><span>Run a check on one real product page.</span></li>
+          <li><span class="setup-art art-offers" aria-hidden="true"></span><strong>3. Preview</strong><span>See shared offers and choose a layout.</span><button type="button" data-jump="configuration">Store settings</button></li>
+          <li><span class="setup-art art-channel" aria-hidden="true"></span><strong>4. Connect Rakuten</strong><span>Sync your SID, queue programs and switch after import.</span><button type="button" data-jump="rakuten">Rakuten Partnerships</button></li>
+        </ol>
+        <div id="registrationKeyPanel" hidden>
+          <label>Your access key<input id="registrationKey" readonly type="password"></label>
+          <button id="copyRegistrationKey" type="button">Copy access key</button>
+          <p id="keyCopyStatus" role="status">Save this key to sign in again. It is shown only in this session.</p>
+        </div>
+        <ol class="connect-steps">
+          <li>Install the code below on one product page. For a custom store, replace the sample values with the product’s real values.</li>
+          <li>Paste the URL of that same product page below and open the generated link. BuyGet will check the SDK, widget container and product ID.</li>
+          <li>Return here for the result. Preview workspaces require approved catalogs before partner offers appear.</li>
+        </ol>
         <ol id="wooInstall" class="connect-steps" hidden>
           <li><a href="woocommerce-plugin.zip">Download the WooCommerce plugin</a>.</li>
           <li>In WordPress, open Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate BuyGet Intelligence.</li>
@@ -97,13 +185,14 @@
         <p id="installHelp"></p>
         <fieldset id="connectionPanel" hidden>
           <legend>Test your installation</legend>
-          <label>Product page path<input id="connectionPath" placeholder="/product/example/"></label>
+          <label>Product page URL or path<input id="connectionPath" placeholder="https://shop.example.com/product/example/"></label>
           <button type="button" id="makeConnection">Create test link</button>
           <button type="button" id="checkConnection">Check result</button>
           <a id="testConnectionLink" target="_blank" rel="noopener noreferrer" hidden>Open test product page ↗</a>
           <p id="connectionResult" role="status"></p>
           <button type="button" id="ruleFromConnection" hidden>Create a rule for this product</button>
         </fieldset>
+        <p id="consentHelp" hidden>Analytics is enabled by default. Connect your consent banner by calling <code>BuyGet.setConsent(true)</code> after consent and <code>BuyGet.setConsent(false)</code> on withdrawal.</p>
     </section>
     <section class="workspace-panel" data-panel="partnerships" hidden>
         <h2>Partner catalog</h2>
@@ -112,6 +201,10 @@
         <div id="catalogSummary"></div>
         <section id="partnerItems" aria-labelledby="partnerItemsTitle" hidden>
           <h3 id="partnerItemsTitle"></h3>
+          <details id="rakutenHistory" hidden>
+            <summary>Product history · latest 100 changes</summary>
+            <div id="rakutenHistoryRows" aria-live="polite"></div>
+          </details>
           <form id="catalogSearch">
             <label>Asset type<select name="kind"><option value="product">Products</option><option value="text">Text links</option><option value="banner">Banners</option></select></label>
             <label>Title or category<input name="q" type="search" maxlength="120"></label>
@@ -138,6 +231,9 @@
             <button id="startPartnerRefresh">Start refresh</button>
           </form>
           <p id="partnerRefreshStatus" role="status"></p>
+          <button id="syncRakutenSftp" type="button" disabled>Check and import SFTP feeds</button>
+          <p id="sftpSetupStatus" class="field-help"></p>
+          <div id="sftpFeedResults"></div>
         </details>
         <details id="giftPromotions" hidden>
           <summary>Giftcards promotions</summary>
@@ -163,7 +259,31 @@
           <div id="giftPromotionList"></div>
         </details>
     </section>
+    <section class="workspace-panel" data-panel="operator" hidden>
+      <h2>Store overview</h2>
+      <span class="setup-art art-chart" aria-hidden="true"></span>
+      <p>Compare activity across connected stores. Confirmed store orders and outbound affiliate clicks are separate metrics.</p>
+      <div class="overview-controls">
+        <label>Reporting window<select id="portfolioDays"><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select></label>
+        <label>Find a store<input id="portfolioSearch" type="search" placeholder="Store ID or domain"></label>
+        <label>Installation status<select id="portfolioStatus"><option value="all">Any status</option><option value="verified">Verified</option><option value="unverified">Needs verification</option></select></label>
+        <label>Platform<select id="portfolioPlatform"><option value="">All platforms</option><option value="custom">Custom</option><option value="woocommerce">WooCommerce</option><option value="auto">Automatic detection</option></select></label>
+        <label>Offer source<select id="portfolioSource"><option value="">All sources</option><option value="shared">Shared BuyGet</option><option value="own">Store-owned Rakuten</option></select></label>
+        <button type="button" id="refreshPortfolio">Refresh overview</button>
+      </div>
+      <div id="portfolioStores" aria-live="polite"></div>
+    </section>
     <section class="workspace-panel" data-panel="activity" hidden>
+        <details id="rakutenReportPanel">
+          <summary>Rakuten transactions and commission</summary>
+          <p>Use the Signature Orders report for your connected SID. Include the Transaction ID column and keep returns as negative amounts. Import normalized CSV without Member ID or shopper data.</p>
+          <form id="rakutenReportForm" hidden>
+            <label>Report CSV<textarea name="csv" rows="4" required placeholder="transaction_id,date,mid,sku,currency,sales,commission"></textarea></label>
+            <button>Import transactions</button>
+          </form>
+          <p id="rakutenReportMessage" role="status"></p>
+          <div id="rakutenReportTotals"></div>
+        </details>
         <h2>Store activity</h2>
         <label>Reporting window<select id="reportDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
         <button id="refresh">Refresh analytics</button>

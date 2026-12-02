@@ -8,6 +8,7 @@ import unittest
 import urllib.error
 import urllib.request
 from contextlib import closing
+from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -109,6 +110,7 @@ class PilotAccessTests(unittest.TestCase):
         self.enterContext(patch.object(server, "connect", lambda: open_db(db_path)))
         self.enterContext(patch.object(server, "ADMIN_TOKEN", "operator-fixture"))
         self.http = self.enterContext(ThreadingHTTPServer(("127.0.0.1", 0), server.Handler))
+        self.http.daemon_threads = False
         self.http.base = f"http://127.0.0.1:{self.http.server_port}"
         self.http.prefix = "/buyget"
         server.initialize(self.http.base)
@@ -138,6 +140,53 @@ class PilotAccessTests(unittest.TestCase):
         status, response = self.request("/admin/merchant-key", self.operator, {"site_id": "local-demo"})
         self.assertEqual(status, 200)
         return response["merchant_key"]
+
+    def test_self_service_rakuten_path_and_source_isolation(self):
+        origin = "https://pilot-store.example"
+        status, registered = self.request("/register", body={"origin": origin, "platform": "custom"}, origin=self.http.base)
+        self.assertEqual(status, 201)
+        site, key = registered["site_id"], registered["merchant_key"]
+        query = f"?site={site}"
+        settings = self.request("/admin/sites", key)[1][0]
+        self.assertTrue(settings["preview"] and settings["analytics_enabled"] and settings["default_rule"])
+        self.assertIn("rakuten:44432", settings["merchants"])
+        _, issued = self.request("/admin/connection" + query, key, {"product_path": "/product/example"})
+        challenge = parse_qs(urlsplit(issued["url"]).query)["buyget_check"][0]
+        self.assertEqual(self.request("/v1/connection" + query, origin=origin, body={
+            "challenge": challenge, "mount_found": True, "product_detected": True, "product_id": "sku-123",
+        })[0], 200)
+        workspace = "/admin/rakuten-workspace" + query
+        relationships = {"complete": True, "records": {
+            "44432": {"name": "Giftcards.com", "status": "active"},
+            "44433": {"name": "Awaiting approval", "status": "pending"},
+        }}
+        with patch.object(server, "read_rakuten_partners", return_value=relationships):
+            self.assertEqual(self.request(workspace, key, {"action": "sync", "sid": "12345", "token": "fixture"},
+                                          origin=self.http.base)[0], 200)
+        self.assertEqual(self.request(workspace, key, {"action": "queue", "mids": ["44433"], "state": "queued"},
+                                      origin=self.http.base)[0], 200)
+        self.assertEqual(self.request(workspace, key)[1]["queued"], {"44433": "queued"})
+        self.assertEqual(self.request(workspace, key)[1]["partners"]["44433"]["status"], "pending")
+        switch = {"action": "source", "source": "own"}
+        self.assertEqual(self.request(workspace, key, switch, origin=self.http.base)[0], 400)
+        private = server.ROOT / "fixture-private-catalog.sqlite3"
+        with patch.object(server, "private_catalog", return_value=private), patch.object(server, "feed_dates", return_value={"44433": "2026-12-03"}):
+            self.assertEqual(self.request(workspace, key, switch, origin=self.http.base)[0], 400)
+        with patch.object(server, "private_catalog", return_value=private), patch.object(server, "feed_dates", return_value={"44432": "2026-12-03"}):
+            self.assertEqual(self.request(workspace, key, switch, origin=self.http.base)[0], 200)
+        self.assertEqual(self.request(workspace, key)[1]["offer_source"], "own")
+        with patch.object(server, "private_catalog", return_value=None):
+            status, offers = self.request("/v1/offers" + query + "&product=sku-123", origin=origin)
+            self.assertEqual((status, offers["offers"]), (200, []))
+        self.assertEqual(self.request(workspace, key, {"action": "source", "source": "shared"}, origin=self.http.base)[0], 200)
+        report = "/admin/rakuten-report" + query
+        csv = ("transaction_id,date,mid,sku,currency,sales,commission\n"
+               f"id-1,{datetime.now(timezone.utc).date()},44432,sku-123,USD,10,0.8\n"
+               f"id-2,{datetime.now(timezone.utc).date()},44432,sku-123,USD,-2,-0.1")
+        for _ in range(2):
+            self.assertEqual(self.request(report, key, {"sid": "12345", "csv": csv}, origin=self.http.base)[0], 200)
+        self.assertEqual(self.request(report, key)[1]["totals"],
+                         [{"currency": "USD", "transactions": 2, "sales": 8.0, "commission": 0.7}])
 
     def test_merchant_scope_preserves_operator_controls(self):
         key = self.merchant_key()

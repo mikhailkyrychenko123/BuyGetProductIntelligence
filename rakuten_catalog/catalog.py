@@ -26,6 +26,16 @@ def catalog_price(value):
 
 
 def init_catalog(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS rakuten_product_history (
+        merchant_id TEXT NOT NULL, item_id TEXT NOT NULL, observed_at TEXT NOT NULL,
+        sku TEXT NOT NULL, title TEXT NOT NULL, change_type TEXT NOT NULL,
+        before_value TEXT, after_value TEXT,
+        PRIMARY KEY (merchant_id, item_id, observed_at, change_type)
+    )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS rakuten_snapshot_state (
+        merchant_id TEXT PRIMARY KEY, observed_at TEXT NOT NULL
+    )""")
+    db.execute("CREATE INDEX IF NOT EXISTS rakuten_history_recent ON rakuten_product_history(merchant_id, observed_at DESC)")
     db.execute("""
         CREATE TABLE IF NOT EXISTS catalog_product_details (
             network TEXT NOT NULL, merchant_id TEXT NOT NULL, source TEXT NOT NULL, item_id TEXT NOT NULL,
@@ -98,7 +108,7 @@ def init_catalog(db):
     """)
 
 
-def import_text_feed(db, path):
+def import_text_feed(db, path, *, skip_current=False):
     """Replace one merchant's full Product Catalog snapshot in a transaction."""
     path = Path(path)
     if not path.name.endswith(("_mp.txt", "_mp.txt.gz")):
@@ -113,10 +123,19 @@ def import_text_feed(db, path):
         timestamp = datetime.strptime(header[3].strip(), "%m/%d/%Y %H:%M:%S").replace(tzinfo=timezone.utc).isoformat()
         if not db.in_transaction:
             db.execute("BEGIN IMMEDIATE")
-        latest = db.execute("""SELECT MAX(julianday(source_updated_at)) FROM storefront_items
-            WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'""", (mid,)).fetchone()[0]
+        latest = db.execute("""SELECT MAX(stamp) FROM (
+            SELECT julianday(observed_at) AS stamp FROM rakuten_snapshot_state WHERE merchant_id=?
+            UNION ALL SELECT MAX(julianday(source_updated_at)) FROM storefront_items
+            WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'
+        )""", (mid, mid)).fetchone()[0]
+        if skip_current and latest is not None and db.execute("SELECT julianday(?) <= ?", (timestamp, latest)).fetchone()[0]:
+            return mid, None
         if latest is not None and db.execute("SELECT julianday(?) < ?", (timestamp, latest)).fetchone()[0]:
             raise ValueError(f"MID {mid}: the imported snapshot is newer than this file")
+        db.execute("DROP TABLE IF EXISTS temp.previous_rakuten_products")
+        db.execute("""CREATE TEMP TABLE previous_rakuten_products AS
+            SELECT item_id, sku, title, price, sale_price, currency, availability FROM storefront_items
+            WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'""", (mid,))
         db.execute("DELETE FROM storefront_items WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'", (mid,))
         db.execute("DELETE FROM catalog_product_details WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'", (mid,))
         count = 0
@@ -150,4 +169,35 @@ def import_text_feed(db, path):
             count += 1
         if trailer != count:
             raise ValueError("Feed count does not match trailer")
+        record_rakuten_changes(db, mid, timestamp)
+        db.execute("INSERT OR REPLACE INTO rakuten_snapshot_state VALUES (?, ?)", (mid, timestamp))
+        db.execute("""INSERT OR IGNORE INTO active_partners(network, merchant_id, name, category, advertiser_status)
+            VALUES ('rakuten', ?, ?, '', 'unverified')""", (mid, f"Rakuten advertiser {mid}"))
     return mid, count
+
+
+def record_rakuten_changes(db, mid, timestamp):
+    db.execute("""INSERT OR IGNORE INTO rakuten_product_history
+        WITH current AS (
+            SELECT item_id, sku, title, price, sale_price, currency, availability FROM storefront_items
+            WHERE network='rakuten' AND merchant_id=:mid AND source='product-catalog'
+        ), changes(item_id, sku, title, change_type, before_value, after_value) AS (
+            SELECT n.item_id, n.sku, n.title, 'added', NULL, NULL FROM current n
+            LEFT JOIN previous_rakuten_products o USING(item_id) WHERE o.item_id IS NULL
+            UNION ALL
+            SELECT o.item_id, o.sku, o.title, 'removed', NULL, NULL FROM previous_rakuten_products o
+            LEFT JOIN current n USING(item_id) WHERE n.item_id IS NULL
+            UNION ALL
+            SELECT n.item_id, n.sku, n.title, 'price',
+                json_object('retail', o.price, 'sale', o.sale_price, 'currency', o.currency),
+                json_object('retail', n.price, 'sale', n.sale_price, 'currency', n.currency)
+            FROM current n JOIN previous_rakuten_products o USING(item_id)
+            WHERE (o.price, o.sale_price, o.currency) != (n.price, n.sale_price, n.currency)
+            UNION ALL
+            SELECT n.item_id, n.sku, n.title, 'availability', o.availability, n.availability
+            FROM current n JOIN previous_rakuten_products o USING(item_id)
+            WHERE lower(trim(o.availability)) != lower(trim(n.availability))
+        )
+        SELECT :mid, item_id, :stamp, sku, title, change_type, before_value, after_value FROM changes
+    """, {"mid": mid, "stamp": timestamp})
+    db.execute("DROP TABLE temp.previous_rakuten_products")
