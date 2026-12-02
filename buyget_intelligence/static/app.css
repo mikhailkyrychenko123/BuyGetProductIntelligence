@@ -5,14 +5,27 @@ header a { color: #dbfff3; }
 main { max-width: 1140px; margin: 38px auto; padding: 0 18px; }
 h1 { font-size: clamp(2rem, 5vw, 3.15rem); letter-spacing: -.045em; margin-top: 0; }
 h1, h2 { line-height: 1.2; }
-.layout { display: grid; grid-template-columns: minmax(270px, 380px) minmax(0, 1fr); gap: 22px; align-items: start; }
-.layout > section, .demo > article, .buyget-widget { background: white; border: 1px solid #dbe6e2; border-radius: 16px; padding: 24px; box-shadow: 0 5px 20px #16352a0a; }
-.layout > section { overflow: auto; }
+.demo > article { background: white; border: 1px solid #dbe6e2; border-radius: 16px; padding: 24px; box-shadow: 0 5px 20px #16352a0a; }
 label { display: block; margin-bottom: 12px; font-weight: 600; }
 input, select, textarea { display: block; box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #9bb7ae; border-radius: 6px; font: inherit; }
 #adminToken { max-width: 380px; }
+#signInStatus { color: #496455; }
+#signInStatus:empty { display: none; }
+#merchantKeyPanel { padding: 14px; background: #edf5ef; border-radius: .75rem; margin-block: 12px; }
+fieldset { border: 1px solid #dbe6e2; border-radius: .75rem; margin: 14px 0; padding: 12px; }
+legend { font-weight: 700; color: #23563e; }
+#productRules { display: grid; gap: .35rem; max-height: 13rem; overflow: auto; margin-bottom: .85rem; color: #496455; font-size: .86rem; }
+#productRules > div { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: .35rem; align-items: center; }
+#productRules span { overflow-wrap: anywhere; }
+#productRules button { padding: 3px 6px; }
+.overview-panel { margin-bottom: 20px; border: 1px solid #dbe6e2; border-radius: 12px; padding: 14px; background: white; }
+.overview-panel summary { cursor: pointer; font-weight: 700; margin-bottom: 8px; }
+#portfolioStores { display: grid; grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); gap: 10px; margin-top: 10px; }
+.portfolio-store { min-width: 0; padding: 10px; background: #f3f8f3; border-radius: .65rem; }
+.portfolio-store p { margin: 5px 0; overflow-wrap: anywhere; }
 #partnerPicker { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px; }
 #partnerPicker button { font-size: .8rem; padding: 3px 7px; }
+#partnerPicker button[aria-pressed="true"] { border-color: #23563e; background: #23563e; color: white; }
 .check input { display: inline-block; width: auto; margin-right: 6px; }
 button { cursor: pointer; padding: 8px 12px; border-radius: 6px; border: 1px solid #9bb7ae; background: #e5f5ef; color: #123b31; font: inherit; }
 form > button, .demo #add { background: #23563e; border-color: #23563e; color: white; }
@@ -20,8 +33,67 @@ button:hover:not(:disabled) { filter: brightness(.95); }
 button:disabled { cursor: default; opacity: 0.6; }
 table { border-collapse: collapse; margin: 12px 0; width: 100%; font-size: .88rem; }
 td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
-.demo { max-width: 700px; }
-.buyget-widget { margin-top: 16px; }
-.buyget-widget li { margin: 12px 0; }
-.buyget-widget small { display: block; margin-bottom: 4px; }
-@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.session-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; margin-block: 12px; }
+.session-summary div { display: grid; gap: 2px; background: #f3f8f3; padding: 9px; border-radius: 9px; font-size: .8rem; line-height: 1.2; }
+.session-summary strong { color: #23563e; font-size: 1.3rem; }
+.demo { max-width: 1140px; }
+.demo > article { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,21rem); gap: 1.3rem; }
+.demo-product-copy { align-self: center; }
+.demo-product-copy h1 { margin-bottom: .4rem; }
+.demo-cart { padding: 1rem; border-radius: .95rem; background: #edf4eb; }
+.demo-cart h2 { margin-top: 0; }
+.demo-cart a { color: #164932; font-weight: 650; }
+.demo-cart .check { margin: 1rem 0 0; font-size: .9rem; }
+.demo-cart [hidden] { display: none !important; }
+@media (max-width: 640px) { .demo > article { grid-template-columns: minmax(0,1fr); } }
+
+.console { background: #f3f5f0; min-height: 100vh; }
+.console .brand { display: flex; align-items: center; gap: .7rem; font-size: 1.05rem; }
+.console .brand span { display: grid; place-items: center; width: 2rem; aspect-ratio: 1; background: #d9fa9d; color: #193428; border-radius: .6rem; }
+.console-hero { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1.25rem; border-radius: 1.3rem; padding: clamp(1.25rem, 4vw, 2.3rem); background: #17392e; color: #f6f9f0; }
+.console-hero h1 { margin: 0 0 .4rem; }
+.console-hero p { margin: 0; color: #cce0d4; }
+.console-login { display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
+.console-login label, .workspace-toolbar label { margin: 0; }
+.console-login input { min-width: min(13rem, 100%); }
+.console-login #signIn { background: #d9fa9d; border-color: #d9fa9d; color: #17392e; }
+.workspace-toolbar { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: .9rem; }
+.console-hero + #signInStatus + #workspace { margin-top: 1.35rem; }
+.store-context { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.store-mode { align-self: end; padding: .46rem .72rem; border-radius: 1rem; background: #e5ede2; color: #325845; font-size: .82rem; font-weight: 700; }
+.store-mode[data-state="live"] { background: #daf4ca; }
+.store-mode[data-state="paused"] { background: #ece9e0; color: #605945; }
+.workspace-toolbar select { min-width: min(12rem, 100%); }
+.workspace-toolbar nav { display: flex; flex-wrap: wrap; gap: .35rem; padding: .32rem; border-radius: .8rem; background: #e3ebe1; }
+.workspace-toolbar nav button { background: transparent; border-color: transparent; font-weight: 600; }
+.workspace-toolbar nav button[aria-current="page"] { background: white; border-color: #d1ded3; box-shadow: 0 2px 5px #193b2c12; }
+.workspace-panel { min-width: 0; overflow: auto; border-radius: 1.2rem; border: 1px solid #dbe6e2; padding: clamp(1rem, 4vw, 2rem); background: white; box-shadow: 0 12px 32px #193b2c0a; }
+.workspace-panel h2 { margin: 0 0 .8rem; font-size: 1.55rem; letter-spacing: -.035em; }
+.workspace-panel form, .workspace-panel #connectionPanel, .workspace-panel #installHelp { max-width: 48rem; }
+.workspace-panel textarea { background: #f3f6f2; font-family: ui-monospace, monospace; font-size: .86rem; }
+.workspace-panel details { margin-block: 1rem; }
+.workspace-panel summary { cursor: pointer; font-weight: 700; }
+.connect-steps { display: grid; gap: .6rem; margin-block: 1rem; padding: 1rem 1rem 1rem 2.45rem; border-radius: .85rem; background: #eaf2e7; }
+.connect-steps a { color: #164932; font-weight: 650; }
+.workspace-panel #testConnectionLink { display: inline-block; margin-inline-start: .35rem; color: #164932; font-weight: 650; }
+.workspace-panel #connectionResult[data-state] { border-radius: .55rem; padding: .65rem .8rem; background: #eaf3e4; color: #18492c; }
+.workspace-panel #connectionResult[data-state="needs-attention"] { background: #f7ecd6; color: #5c4019; }
+.field-help { font-size: .86rem; color: #536359; }
+.catalog-filter { max-width: 18rem; }
+.catalog-partner-link { padding: .3rem .5rem; border: 0; background: #ecf3e9; color: #164932; font-weight: 650; text-align: left; }
+#partnerItems { margin-block: 1rem 1.5rem; padding: clamp(.75rem, 2.5vw, 1.35rem); border-radius: .95rem; background: #f2f6f0; }
+#partnerItems h3 { margin-top: 0; }
+#catalogSearch { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
+#catalogSearch label { margin: 0; }
+#catalogItemsList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: .65rem; }
+.catalog-asset { padding: .75rem; border-radius: .65rem; border: 1px solid #dce6dc; background: white; overflow-wrap: anywhere; }
+.catalog-asset :is(h4, p) { margin: .3rem 0; }
+.catalog-asset img { width: 100%; height: 7rem; object-fit: contain; border-radius: .4rem; background: #f1f4ee; }
+.catalog-asset a { color: #164932; }
+#catalogPagination { display: flex; gap: .45rem; margin-top: .7rem; }
+.workspace-panel .session-summary div { min-height: 3.5rem; padding: 1rem; }
+.workspace-panel .session-summary strong { font-size: 1.65rem; }
+.metric-bar { display: block; margin-top: .5rem; height: .28rem; overflow: hidden; border-radius: 1rem; background: #dce8dd; }
+.metric-bar > span { display: block; height: 100%; background: #3c7854; }
+.console [hidden] { display: none !important; }
+.console :focus-visible { outline: 2px solid #388658; outline-offset: 3px; }

@@ -7,12 +7,19 @@ Double-click `start_local.bat` or run `python -B buyget_intelligence/server.py` 
 - Merchant console: http://127.0.0.1:8870/admin
 - Storefront demo: http://127.0.0.1:8870/demo
 - Partner catalog: run `rakuten_catalog/start_local.bat` and open http://127.0.0.1:8765/
+- The WooCommerce pilot uses product ID `26` ([Hoodies](https://demo.basturma.kiev.ua/product/hoodies-landing-demo/)).
 
-The demo uses the existing Rakuten database in read-only mode. No network API token is needed for already imported products. Enable analytics in the demo, open the bundle, and save a store item and a partner offer. The collection stays in memory while the page is open. Real affiliate links lead directly to the partner through the original network URL. An affiliate click and a confirmed conversion are separate events.
+The demo uses the existing Rakuten database in read-only mode. No network API token is needed for already imported products. Enable analytics in the demo, open the bundle, and save a store item and a partner offer. The collection stays in the same browser tab after a refresh. An affiliate click and a confirmed conversion are separate events.
 
 ## Merchant setup
 
-Create a store record with its exact storefront origin, local widget selector and platform. Pick eligible partner catalogs from the list. IDs include the network, such as `rakuten:44432` and `cj:123456`. Old numeric IDs continue to identify Rakuten. Partner API credentials belong to the BuyGet operator. The current local console is operator-only. Hosted merchant accounts and roles are proposed for the next stage.
+Create a store record with its exact storefront origin, local widget selector and platform. Pick eligible partner catalogs from the list. IDs include the network, such as `rakuten:44432` and `cj:123456`. Old numeric IDs continue to identify Rakuten. Partner API credentials belong to the BuyGet operator.
+
+An operator can issue a single store-scoped merchant key. It is shown once on issue and stored only as a hash. Reissuing replaces the previous key. Merchants use the same console with their key and can view only their store, preview saved rules, edit rule settings and view reporting. Partner approval, origin, preview/live mode and server signing keys remain operator-controlled. Use the product-rule form for standard edits and the advanced JSON editor for batch changes.
+
+Enable a default product rule to show the same recommendation strategy on detected items without an individual rule. Saved product rules take precedence. Without a default rule, offers appear only on explicitly configured items.
+
+The Partners panel shows full feed dates, the last Product Search update and the number of imported creatives. If the catalog worker is installed and the catalog database is writable, an operator can run Partnerships, Product Search or Link Locator with a temporary Rakuten token for BuyGet. The token passes to the worker over standard input for a single refresh. Product Search can cover a subset of a merchant's catalog and refreshes available prices and stock fields for exact matches. Full assortment and merchant-supplied stock status come from Product Catalog snapshots. Neither source is assumed to report units on hand. [Product Search](https://developers.rakutenadvertising.com/guides/product_search) · [Partnerships](https://developers.rakutenadvertising.com/guides/partnerships) · [Link Locator](https://developers.rakutenadvertising.com/guides/link_locator)
 
 For a custom storefront, include the installation tag and a product marker:
 
@@ -24,7 +31,25 @@ For a custom storefront, include the installation tag and a product marker:
 
 Use stable product IDs. Product JSON-LD with a SKU or productID is the fallback. For an SPA pass `BuyGet.setProduct({id, title, url, checkoutUrl})` on navigation and `BuyGet.setProduct(null)` when leaving product pages. Same-origin product and checkout URLs are supported. An example rule is `{"sku-123":{"title":"Complete your setup","keywords":"coffee","bundle":true}}`.
 
-For WooCommerce, place the `woocommerce` directory under `wp-content/plugins/buyget-intelligence`. Activate the plugin and configure the BuyGet URL and store ID. The classic product template mounts automatically and the shortcode `[buyget_offers]` is available for custom templates. The plugin sends the WooCommerce product ID, title, product URL and native checkout URL.
+For WooCommerce, select WooCommerce in Store settings and download the installable plugin ZIP from Connection. Upload and activate it in WordPress and copy the BuyGet server URL and Site ID into Settings → BuyGet Intelligence. The classic product template mounts automatically and the shortcode `[buyget_offers]` is available for custom templates. The plugin sends the WooCommerce product ID, title, product URL and native checkout URL. In Connection, enter the product page path and open the generated test link. The console checks whether the SDK identified the shop's product and found the configured widget container.
+
+## Partner destinations
+
+The retailer button opens a normal browser tab at `/v1/go` on the BuyGet domain. The service looks up the current item in an approved catalog for that store and returns a temporary redirect with the original Rakuten product tracking URL unchanged. The route accepts catalog item IDs and ignores user-provided destinations. Preview and paused stores cannot redirect. CJ requires a publisher property and an authenticated import before enabling its own destinations.
+
+For the BuyGet site, use the registered domain at `https://basturma.kiev.ua/buyget/`. Confirm the channel and advertiser placement permissions for WooCommerce subdomains or customer storefronts before enabling live retailer buttons there. Keep the external retailer checkout in a top-level tab. Use Rakuten reporting to validate the click and any conversion attribution separately. [Rakuten marketing channel and website tracking](https://pubhelp.rakutenadvertising.com/hc/en-us/articles/10973855060749-Track-Link-Performance-on-Websites) · [Rakuten link test](https://pubhelp.rakutenadvertising.com/hc/en-us/articles/4402564419085-Test-Affiliate-Links)
+
+For WooCommerce test stores, the optional pilot consent checkbox enables browser events and the first-party cart event queue for the current tab. Production shops should connect their consent manager to `BuyGet.setConsent`. The native WooCommerce hooks report successful add, remove and quantity-change operations. The checkout route records entry separately. Starting checkout, clicking through from a saved collection and completing payment are distinct events.
+
+## Catalog scenarios and Giftcards
+
+The general recommendation mode rotates across enabled catalogs. Up to twelve cards are delivered as three slides of four. The fourteen deterministic scenarios match against the current feeds using merchant-specific search terms. Some intentionally combine multiple catalogs, including Cozy Night In and New Home. Narrow scenarios display their actual matching assortment. Listing images are loaded from the source image URLs over HTTPS. When the browser cannot load one, the SDK can use the bounded fallback cache for supported catalog hosts. A store can disable affiliate destinations while leaving catalog previews enabled.
+
+Giftcards.com US (MID 44432) and Giftcards CA (MID 54021) are separate marketplaces. In the imported snapshots there are 7,378 US rows and 1,744 Canadian rows, with no populated discount or sale-price fields. Rows can represent different retailer brands, currencies, editions, languages and denominations. Card groups normalize display suffixes within a market and keep each denomination tied to its own exact feed record and URL.
+
+The card's redemption scope and a promotion's purchase eligibility are separate. Retail Therapy Choice in the US feed names Gap, Macy's, Nordstrom, Panera Bread, The Cheesecake Factory, Ulta Beauty and Wayfair. The official card page supports that list. One4all Ultimate Holiday has a different card record and the short feed description refers to a participating-brand list without enumerating it. The widget displays named retailers only when supplied for that card and shows the exact description or a prompt to check terms for other cards. [Retail Therapy card terms](https://wakefern.giftcards.com/product/oneall-retail-therapy-gift-card) · [Multi-brand cards](https://www.giftcards.com/multistore-gift-cards)
+
+To publish an offer after verifying it, preview a saved rule in the operator console and select its exact Giftcards variant. Record the consumer-facing label, optional code, start/end, monetary or quantity restrictions and official source. It appears only on that variant within the recorded dates and can be ended from the operator console. The base price, network link and network commission rate are kept separate from promotions. The operator can pull the first page of candidates from the [Rakuten Coupon Feed API](https://developers.rakutenadvertising.com/guides/coupon/reference) with a temporary publisher token. Reading candidates does not store the token or publish any campaign. Confirm the eligible brand, denomination, country and affiliate eligibility before saving.
 
 ## Events and deployment
 
@@ -32,4 +57,4 @@ Call `BuyGet.setConsent(true)` through your consent manager and `BuyGet.setConse
 
 Send confirmed orders to `POST /v1/server-events?site=SITE` using the site's private Bearer key. Include version 1, type purchase_completed, event_id, order_id, currency, revenue and items with product_id and quantity. The WooCommerce plugin queues this after payment through Action Scheduler when the merchant's consent integration allows it via `buyget_order_analytics_consent`.
 
-Use `BUYGET_DB`, `BUYGET_CATALOG_DB`, and `BUYGET_ADMIN_TOKEN` for host configuration. The listener binds to loopback. A reverse proxy can forward the public Host with `--public-url https://buyget.example`. Before a public rollout add authenticated merchant accounts with store-scoped roles, rate limits, retention controls, and production-tested integrations. The versioned event contract can be retained when the analytics store moves from SQLite to ClickHouse.
+Use `BUYGET_DB`, `BUYGET_CATALOG_DB`, and `BUYGET_ADMIN_TOKEN` for host configuration. The listener binds to loopback. A reverse proxy can forward the public Host with `--public-url https://buyget.example`. Before a wider rollout add account recovery, rate limits, retention controls, and production-tested integrations. The versioned event contract can be retained when the analytics store moves from SQLite to ClickHouse.

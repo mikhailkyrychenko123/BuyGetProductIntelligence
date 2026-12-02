@@ -3,7 +3,9 @@
 import csv
 import gzip
 import hashlib
+import re
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,7 +20,19 @@ def original_url(value):
         return ""
 
 
+def catalog_price(value):
+    amount = value.strip().replace(",", ".")
+    return amount if re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,4})?", amount) else ""
+
+
 def init_catalog(db):
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_product_details (
+            network TEXT NOT NULL, merchant_id TEXT NOT NULL, source TEXT NOT NULL, item_id TEXT NOT NULL,
+            brand TEXT NOT NULL, description TEXT NOT NULL,
+            PRIMARY KEY(network, merchant_id, source, item_id)
+        )
+    """)
     db.execute("""
         CREATE TABLE IF NOT EXISTS storefront_items (
             network TEXT NOT NULL,
@@ -49,7 +63,7 @@ def init_catalog(db):
     if "advertiser_status" not in {row[1] for row in db.execute("PRAGMA table_info(active_partners)")}:
         db.execute("ALTER TABLE active_partners ADD COLUMN advertiser_status TEXT NOT NULL DEFAULT 'active'")
     columns = {row[1] for row in db.execute("PRAGMA table_info(storefront_items)")}
-    for field in ("sku", "source_updated_at"):
+    for field in ("sku", "source_updated_at", "sale_price"):
         if field not in columns:
             db.execute(f"ALTER TABLE storefront_items ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
     db.execute("CREATE INDEX IF NOT EXISTS idx_products_mid_sku ON products(mid, sku)")
@@ -59,9 +73,9 @@ def init_catalog(db):
         CREATE VIEW storefront AS
         SELECT i.network, i.merchant_id, i.source, i.kind, i.item_id, i.title, i.category,
                i.affiliate_url, i.image_url, i.impression_url,
-               COALESCE(NULLIF(p.saleprice_value, ''), NULLIF(p.price_value, ''), i.price) AS price,
-               CASE WHEN p.saleprice_value != '' THEN p.saleprice_currency
-                    WHEN p.price_value != '' THEN p.price_currency ELSE i.currency END AS currency,
+               COALESCE(NULLIF(p.saleprice_value, ''), NULLIF(p.price_value, ''), NULLIF(i.sale_price, ''), i.price) AS price,
+               CASE WHEN p.saleprice_value != '' THEN COALESCE(NULLIF(p.saleprice_currency, ''), NULLIF(p.price_currency, ''), i.currency)
+                    WHEN p.price_value != '' THEN COALESCE(NULLIF(p.price_currency, ''), i.currency) ELSE i.currency END AS currency,
                COALESCE(NULLIF(json_extract(p.raw_json, '$.availability'), ''), i.availability) AS availability
         FROM storefront_items i
         LEFT JOIN products p ON i.network='rakuten' AND i.source='product-catalog'
@@ -73,7 +87,7 @@ def init_catalog(db):
         SELECT 'rakuten', p.mid, 'product-search', 'product', p.linkid || ':' || p.sku,
                p.productname, p.category_primary, p.linkurl, p.imageurl, '',
                COALESCE(NULLIF(p.saleprice_value, ''), p.price_value),
-               CASE WHEN p.saleprice_value != '' THEN p.saleprice_currency ELSE p.price_currency END,
+               CASE WHEN p.saleprice_value != '' THEN COALESCE(NULLIF(p.saleprice_currency, ''), p.price_currency) ELSE p.price_currency END,
                COALESCE(json_extract(p.raw_json, '$.availability'), '')
         FROM products p
         WHERE NOT EXISTS (
@@ -97,7 +111,14 @@ def import_text_feed(db, path):
         if not mid.isascii() or not mid.isdecimal() or mid != path.name.split("_", 1)[0]:
             raise ValueError("Invalid feed header or merchant ID")
         timestamp = datetime.strptime(header[3].strip(), "%m/%d/%Y %H:%M:%S").replace(tzinfo=timezone.utc).isoformat()
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        latest = db.execute("""SELECT MAX(julianday(source_updated_at)) FROM storefront_items
+            WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'""", (mid,)).fetchone()[0]
+        if latest is not None and db.execute("SELECT julianday(?) < ?", (timestamp, latest)).fetchone()[0]:
+            raise ValueError(f"MID {mid}: the imported snapshot is newer than this file")
         db.execute("DELETE FROM storefront_items WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'", (mid,))
+        db.execute("DELETE FROM catalog_product_details WHERE network='rakuten' AND merchant_id=? AND source='product-catalog'", (mid,))
         count = 0
         trailer = None
         for row in rows:
@@ -111,13 +132,21 @@ def import_text_feed(db, path):
             if len(row) < 28 or not row[1] or not original_url(row[5]):
                 raise ValueError(f"Invalid product record {count + 1}")
             item_id = row[0] if row[0] else hashlib.sha256(repr((row[2], row[5])).encode()).hexdigest()
+            retail = catalog_price(row[13])
+            sale = catalog_price(row[12])
+            if not retail or (sale and Decimal(sale) >= Decimal(retail)):
+                sale = ""
             db.execute("""
                 INSERT OR REPLACE INTO storefront_items
                     (network, merchant_id, source, kind, item_id, title, category, affiliate_url,
-                     image_url, impression_url, price, currency, availability, sku, source_updated_at)
-                VALUES ('rakuten', ?, 'product-catalog', 'product', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     image_url, impression_url, price, currency, availability, sku, source_updated_at, sale_price)
+                VALUES ('rakuten', ?, 'product-catalog', 'product', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (mid, item_id, row[1], row[3], row[5], original_url(row[6]),
-                  original_url(row[27]), row[13], row[25], row[22], row[2], timestamp))
+                  original_url(row[27]), retail, row[25], row[22], row[2], timestamp, sale))
+            if mid in ("44432", "54021"):
+                description = " ".join(row[8].split())[:2000]
+                db.execute("INSERT OR REPLACE INTO catalog_product_details VALUES ('rakuten', ?, 'product-catalog', ?, ?, ?)",
+                           (mid, item_id, row[16], description))
             count += 1
         if trailer != count:
             raise ValueError("Feed count does not match trailer")

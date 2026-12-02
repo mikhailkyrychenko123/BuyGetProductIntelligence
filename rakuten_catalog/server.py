@@ -19,18 +19,23 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from catalog import init_catalog, import_text_feed, original_url
+from catalog import catalog_price, init_catalog, import_text_feed, original_url
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 ROOT = Path(__file__).resolve().parent
 CSV_PATH = ROOT / "data" / "advertisers.csv"
-DB_PATH = ROOT / "data" / "rakuten_catalog.sqlite3"
+DB_PATH = Path(os.environ.get("RAKUTEN_CATALOG_DB", ROOT / "data" / "rakuten_catalog.sqlite3"))
 HOST, PORT = "127.0.0.1", 8765
 PRODUCTS_URL = "https://api.linksynergy.com/productsearch/1.0"
 PARTNERSHIPS_URL = "https://api.linksynergy.com/v1/partnerships"
 PAGE_SIZE = 100
 MIN_REQUEST_INTERVAL = 0.62  # Product Search limit: 100 requests per minute.
-DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # Ignore the dead localhost proxy configured in this environment.
+DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect)
 
 NETWORK_NAMES = {
     "1": "US", "3": "UK", "5": "Canada", "7": "France",
@@ -78,6 +83,7 @@ def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with db_connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute("BEGIN IMMEDIATE")
         db.execute("""
             CREATE TABLE IF NOT EXISTS products (
                 mid TEXT NOT NULL,
@@ -166,16 +172,16 @@ def parse_product_item(item: ET.Element, mid: str, network: str, merchantname: s
         "productname": text_of(item, "productname"),
         "category_primary": text_of(category, "primary"),
         "category_secondary": text_of(category, "secondary"),
-        "price_value": (price.text or "").strip() if price is not None else "",
-        "price_currency": price.attrib.get("currency", "") if price is not None else "",
-        "saleprice_value": (saleprice.text or "").strip() if saleprice is not None else "",
-        "saleprice_currency": saleprice.attrib.get("currency", "") if saleprice is not None else "",
+        "price_value": catalog_price(price.text or "") if price is not None else "",
+        "price_currency": price.attrib.get("currency", "").strip().upper() if price is not None else "",
+        "saleprice_value": catalog_price(saleprice.text or "") if saleprice is not None else "",
+        "saleprice_currency": saleprice.attrib.get("currency", "").strip().upper() if saleprice is not None else "",
         "upccode": text_of(item, "upccode"),
         "description_short": text_of(description, "short"),
         "description_long": text_of(description, "long"),
         "keywords": text_of(item, "keywords"),
-        "linkurl": text_of(item, "linkurl"),
-        "imageurl": text_of(item, "imageurl"),
+        "linkurl": original_url(text_of(item, "linkurl")),
+        "imageurl": original_url(text_of(item, "imageurl")),
         "availability": text_of(item, "availability"),
     }
     return result
@@ -190,6 +196,8 @@ def parse_product_response(xml_bytes: bytes, mid: str, advertiser: dict, adverti
     error_text = "; ".join((e.text or "").strip() for e in errors if e.text and e.text.strip())
     items = [e for e in root.iter() if local_name(e.tag) == "item"]
     products = [parse_product_item(e, mid, str(advertiser.get("network", "")), advertiser.get("name", ""), advertiser_lookup) for e in items]
+    if mid and any(product["mid"] != mid for product in products):
+        raise ValueError("Product Search returned a different advertiser")
     return total_matches, total_pages, page_number, products, error_text
 
 
@@ -212,7 +220,7 @@ def api_get(mid: str | None, page: int, token: str) -> bytes:
             with DIRECT_OPENER.open(req, timeout=45) as response:
                 data = response.read()
         except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", "replace")[:800]
+            body = exc.read(800).decode("utf-8", "replace").replace(token, "[redacted]")
             if exc.code == 429:
                 time.sleep(2)
                 with DIRECT_OPENER.open(req, timeout=45) as response:
@@ -237,7 +245,7 @@ def api_json_get(url: str, token: str) -> dict:
             with DIRECT_OPENER.open(req, timeout=45) as response:
                 data = response.read()
         except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", "replace")[:800]
+            body = exc.read(800).decode("utf-8", "replace").replace(token, "[redacted]")
             raise RuntimeError(f"Rakuten Partnerships API HTTP {exc.code}: {body}") from exc
         last_api_request = time.monotonic()
     try:
@@ -299,14 +307,14 @@ def fetch_active_partnerships(token: str) -> tuple[int, int, int]:
         "partner_status": "active", "advertiser_status": "active", "limit": 200, "page": 1,
     })
     url = f"{PARTNERSHIPS_URL}?{query}"
-    ads = {str(a["advertiser_id"]): a for a in advertisers()}
+    ads = {str(a["advertiser_id"]): a for a in advertisers()} if CSV_PATH.is_file() else {}
     seen: set[str] = set()
     partners = {}
     active_count = api_total = 0
     page_number = 1
     for _ in range(100):
         payload = api_json_get(url, token)
-        rows = payload.get("partnerships", [])
+        rows = payload.get("partnerships")
         if isinstance(rows, dict):
             rows = [rows]
         if not isinstance(rows, list):
@@ -324,6 +332,8 @@ def fetch_active_partnerships(token: str) -> tuple[int, int, int]:
                 seen.add(key)
                 active_count += 1
         meta = payload.get("metadata") or payload.get("_metadata") or {}
+        if not rows and not seen and str(meta.get("total", "")) != "0":
+            raise RuntimeError("Rakuten did not confirm an empty partner list")
         api_total = int(meta.get("total") or api_total or active_count)
         links = meta.get("links") or meta.get("_links") or {}
         next_ref = links.get("next")
@@ -393,9 +403,11 @@ def sync_one(advertiser: dict, token: str, force: bool) -> tuple[int, int, str]:
     total_matches = total_pages = fetched_pages = 0
     try:
         first_data = api_get(mid, 1, token)
-        total_matches, total_pages, _, products, api_error = parse_product_response(first_data, mid, advertiser)
+        total_matches, total_pages, returned_page, products, api_error = parse_product_response(first_data, mid, advertiser)
+        if returned_page not in (0, 1):
+            raise ValueError("Unexpected Product Search page")
         if api_error and not products:
-            set_sync_state(mid, total=0, pages=0, fetched=0, complete=True, error=api_error)
+            set_sync_state(mid, total=0, pages=0, fetched=0, complete=True, error=api_error.replace(token, "[redacted]"))
             return 0, 0, "empty"
         save_page(mid, products)
         fetched_pages = 1
@@ -406,7 +418,9 @@ def sync_one(advertiser: dict, token: str, force: bool) -> tuple[int, int, str]:
                 if progress["cancel_requested"]:
                     break
             data = api_get(mid, page, token)
-            _, _, _, page_products, page_error = parse_product_response(data, mid, advertiser)
+            _, _, returned_page, page_products, page_error = parse_product_response(data, mid, advertiser)
+            if returned_page not in (0, page):
+                raise ValueError("Unexpected Product Search page")
             if page_error and not page_products:
                 raise RuntimeError(page_error)
             save_page(mid, page_products)
@@ -416,8 +430,9 @@ def sync_one(advertiser: dict, token: str, force: bool) -> tuple[int, int, str]:
         set_sync_state(mid, total=total_matches, pages=total_pages, fetched=fetched_pages, complete=complete)
         return total_matches, total_matches, "ok" if total_matches else "empty"
     except Exception as exc:
-        set_sync_state(mid, total=total_matches, pages=total_pages, fetched=fetched_pages, complete=False, error=str(exc))
-        return 0, 0, str(exc)
+        error = str(exc).replace(token, "[redacted]")
+        set_sync_state(mid, total=total_matches, pages=total_pages, fetched=fetched_pages, complete=False, error=error)
+        return 0, 0, error
 
 
 def run_global_sync(token: str, force: bool = False) -> None:
@@ -492,7 +507,7 @@ def run_global_sync(token: str, force: bool = False) -> None:
                               f"Общий каталог завершён: сохранено {saved} товаров; активных партнёрств {partnership_count} из {partnership_total}, product_feed MID {partnership_feed_count}."),
                      current_mid=None, current_store="")
     except Exception as exc:
-        error = str(exc)
+        error = str(exc).replace(token, "[redacted]")
         with db_connect() as db:
             db.execute("UPDATE global_sync_checkpoint SET error=?,updated_at=? WHERE id=1", (error, utc_now()))
         set_progress(errors=[{"mid": "", "name": "Общий каталог", "error": error}],
@@ -734,10 +749,38 @@ def main() -> None:
         server.server_close()
 
 
+def operator_refresh(action: str, mid: str, token: str) -> dict:
+    if not DB_PATH.is_file():
+        raise ValueError("The local Rakuten catalog has not been initialized")
+    if action == "partnerships":
+        active, _, _ = fetch_active_partnerships(token)
+        return {"count": active, "complete": True}
+    if action not in ("products", "creatives") or not mid.isascii() or not mid.isdecimal():
+        raise ValueError("Invalid catalog refresh request")
+    with db_connect() as db:
+        partner = db.execute("SELECT name FROM active_partners WHERE network='rakuten' AND merchant_id=? AND advertiser_status='active'", (mid,)).fetchone()
+    if not partner:
+        raise ValueError("This Rakuten advertiser is inactive or unknown")
+    if action == "creatives":
+        return {"count": sync_creatives(token, mid), "complete": True}
+    sync_one({"advertiser_id": mid, "name": partner["name"]}, token, True)
+    with db_connect() as db:
+        result = db.execute("SELECT * FROM sync_state WHERE mid=?", (mid,)).fetchone()
+    if not result or result["error"]:
+        raise RuntimeError("Rakuten Product Search did not finish")
+    return {"count": result["match_total"], "pages": result["fetched_pages"], "complete": bool(result["complete"])}
+
+
 if __name__ == "__main__":
     import sys
 
-    if len(sys.argv) > 2 and sys.argv[1] == "import-feed":
+    if sys.argv[1:] == ["operator-refresh"]:
+        try:
+            body = json.load(sys.stdin)
+            print(json.dumps(operator_refresh(body["action"], body.get("mid", ""), body["token"])))
+        except (KeyError, OSError, RuntimeError, ValueError, sqlite3.Error, ET.ParseError):
+            sys.exit(1)
+    elif len(sys.argv) > 2 and sys.argv[1] == "import-feed":
         init_db()
         for path in sys.argv[2:]:
             with db_connect() as db:

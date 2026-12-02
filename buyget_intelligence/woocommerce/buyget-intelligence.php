@@ -2,7 +2,7 @@
 /**
  * Plugin Name: BuyGet Intelligence
  * Description: Connect WooCommerce product pages to the BuyGet storefront SDK.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires Plugins: woocommerce
  */
 
@@ -13,6 +13,7 @@ function buyget_register_settings() {
 	register_setting( 'buyget_connection', 'buyget_endpoint', array( 'sanitize_callback' => 'esc_url_raw' ) );
 	register_setting( 'buyget_connection', 'buyget_site_id', array( 'sanitize_callback' => 'sanitize_text_field' ) );
 	register_setting( 'buyget_connection', 'buyget_server_key', array( 'sanitize_callback' => 'buyget_sanitize_server_key' ) );
+	register_setting( 'buyget_connection', 'buyget_pilot_consent', array( 'sanitize_callback' => 'rest_sanitize_boolean' ) );
 }
 
 function buyget_sanitize_server_key( $value ) {
@@ -35,9 +36,15 @@ function buyget_settings_page() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
+	$endpoint = untrailingslashit( get_option( 'buyget_endpoint', '' ) );
 	?>
 	<div class="wrap">
 		<h1>BuyGet Intelligence</h1>
+		<?php if ( $endpoint ) : ?>
+			<p><a class="button" href="<?php echo esc_url( $endpoint . '/admin' ); ?>" target="_blank" rel="noopener noreferrer">Open BuyGet console</a></p>
+		<?php else : ?>
+			<p>Copy the BuyGet server URL and Site ID from your store’s Connection panel.</p>
+		<?php endif; ?>
 		<form method="post" action="options.php">
 			<?php settings_fields( 'buyget_connection' ); ?>
 			<table class="form-table">
@@ -47,6 +54,10 @@ function buyget_settings_page() {
 					<td><input id="buyget_site_id" name="buyget_site_id" class="regular-text" value="<?php echo esc_attr( get_option( 'buyget_site_id' ) ); ?>"></td></tr>
 				<tr><th><label for="buyget_server_key">Server event key</label></th>
 					<td><input id="buyget_server_key" name="buyget_server_key" type="password" autocomplete="new-password" class="regular-text"></td></tr>
+				<tr><th>Pilot analytics</th><td>
+					<input type="hidden" name="buyget_pilot_consent" value="0">
+					<label><input type="checkbox" name="buyget_pilot_consent" value="1" <?php checked( get_option( 'buyget_pilot_consent' ) ); ?>> Show an opt-in checkbox on test product pages</label>
+				</td></tr>
 			</table>
 			<?php submit_button(); ?>
 		</form>
@@ -71,8 +82,13 @@ function buyget_product_mount() {
 		return '';
 	}
 	$rendered = true;
-	return sprintf( '<div id="buyget-offers" data-buyget-product-id="%s" data-buyget-product-title="%s" data-buyget-product-url="%s" data-buyget-checkout-url="%s"></div>',
-		esc_attr( $product->get_id() ), esc_attr( $product->get_name() ), esc_url( $product->get_permalink() ), esc_url( wc_get_checkout_url() ) );
+	$image = $product->get_image_id() ? wp_get_attachment_image_url( $product->get_image_id(), 'woocommerce_thumbnail' ) : '';
+	$mount = sprintf( '<div id="buyget-offers" data-buyget-product-id="%s" data-buyget-product-title="%s" data-buyget-product-url="%s" data-buyget-checkout-url="%s" data-buyget-product-image="%s"></div>',
+		esc_attr( $product->get_id() ), esc_attr( $product->get_name() ), esc_url( $product->get_permalink() ), esc_url( wc_get_checkout_url() ), esc_url( $image ) );
+	if ( get_option( 'buyget_pilot_consent' ) ) {
+		$mount = '<label><input type="checkbox" data-buyget-analytics-consent> Allow BuyGet pilot analytics</label>' . $mount;
+	}
+	return $mount;
 }
 
 add_action( 'wp_enqueue_scripts', 'buyget_enqueue_sdk' );
@@ -92,18 +108,88 @@ add_filter( 'wp_script_attributes', 'buyget_sdk_attributes' );
 function buyget_sdk_attributes( $attributes ) {
 	if ( isset( $attributes['id'] ) && 'buyget-intelligence-js' === $attributes['id'] ) {
 		$attributes['data-site'] = get_option( 'buyget_site_id', '' );
+		$attributes['data-buyget-cart-events'] = WC_AJAX::get_endpoint( 'buyget_cart_events' );
+		if ( get_option( 'buyget_pilot_consent' ) ) {
+			$attributes['data-buyget-pilot-consent'] = '1';
+		}
+		if ( is_checkout() && ! is_order_received_page() ) {
+			$attributes['data-buyget-checkout'] = '1';
+		}
 		$attributes['defer'] = true;
 	}
 	return $attributes;
 }
 
+function buyget_session_cookie() {
+	$value = isset( $_COOKIE['buyget_cart_analytics'] ) ? sanitize_text_field( wp_unslash( $_COOKIE['buyget_cart_analytics'] ) ) : '';
+	return preg_match( '/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/D', $value ) ? $value : '';
+}
+
+function buyget_store_cart_event( $type, $product_id, $quantity ) {
+	if ( ! function_exists( 'WC' ) || ! WC()->session || ! buyget_session_cookie() || ! $product_id || $quantity < 1 ) {
+		return;
+	}
+	$events = (array) WC()->session->get( 'buyget_cart_events', array() );
+	$events[] = array(
+		'event_id' => wp_generate_uuid4(), 'type' => $type, 'product_id' => (string) $product_id,
+		'quantity' => (int) $quantity, 'session_id' => buyget_session_cookie(),
+	);
+	WC()->session->set( 'buyget_cart_events', array_slice( $events, -25 ) );
+}
+
+add_action( 'woocommerce_add_to_cart', 'buyget_woocommerce_added', 10, 3 );
+function buyget_woocommerce_added( $cart_item_key, $product_id, $quantity ) {
+	buyget_store_cart_event( 'product_added_to_cart', $product_id, $quantity );
+}
+
+add_action( 'woocommerce_cart_item_removed', 'buyget_woocommerce_removed', 10, 2 );
+function buyget_woocommerce_removed( $cart_item_key, $cart ) {
+	$item = $cart->get_removed_cart_contents()[ $cart_item_key ] ?? array();
+	buyget_store_cart_event( 'product_removed_from_cart', $item['product_id'] ?? 0, $item['quantity'] ?? 0 );
+}
+
+add_action( 'woocommerce_after_cart_item_quantity_update', 'buyget_woocommerce_quantity', 10, 4 );
+function buyget_woocommerce_quantity( $cart_item_key, $quantity, $previous, $cart ) {
+	if ( $quantity === $previous ) {
+		return;
+	}
+	$item = $cart->get_cart_item( $cart_item_key );
+	buyget_store_cart_event( 'cart_quantity_changed', $item['product_id'] ?? 0, $quantity );
+}
+
+add_action( 'wc_ajax_buyget_cart_events', 'buyget_pop_cart_events' );
+function buyget_pop_cart_events() {
+	if ( 'POST' !== ( $_SERVER['REQUEST_METHOD'] ?? '' ) || '1' !== ( $_SERVER['HTTP_X_BUYGET_EVENTS'] ?? '' ) ) {
+		wp_send_json_error( null, 403 );
+	}
+	$session_id = buyget_session_cookie();
+	if ( ! $session_id || ! WC()->session ) {
+		wp_send_json_success( array() );
+	}
+	$events = (array) WC()->session->get( 'buyget_cart_events', array() );
+	$body = json_decode( file_get_contents( 'php://input', false, null, 0, 8192 ), true );
+	$ack = is_array( $body['ack'] ?? null ) ? array_slice( array_filter( $body['ack'], 'is_string' ), 0, 25 ) : array();
+	if ( $ack ) {
+		$events = array_values( array_filter( $events, static function ( $event ) use ( $session_id, $ack ) {
+			return ( $event['session_id'] ?? '' ) !== $session_id || ! in_array( $event['event_id'] ?? '', $ack, true );
+		} ) );
+		WC()->session->set( 'buyget_cart_events', $events );
+	}
+	$events = array_values( array_filter( $events, static function ( $event ) use ( $session_id ) {
+		return ( $event['session_id'] ?? '' ) === $session_id;
+	} ) );
+	wp_send_json_success( $events );
+}
+
 add_action( 'woocommerce_checkout_create_order', 'buyget_record_order_consent' );
 add_action( 'woocommerce_store_api_checkout_update_order_meta', 'buyget_record_order_consent' );
 function buyget_record_order_consent( $order ) {
-	if ( true === apply_filters( 'buyget_order_analytics_consent', false, $order ) ) {
+	if ( true === apply_filters( 'buyget_order_analytics_consent', (bool) buyget_session_cookie(), $order ) ) {
 		$order->update_meta_data( '_buyget_analytics_consent', 'yes' );
+		$order->update_meta_data( '_buyget_analytics_session', buyget_session_cookie() );
 	} else {
 		$order->delete_meta_data( '_buyget_analytics_consent' );
+		$order->delete_meta_data( '_buyget_analytics_session' );
 	}
 }
 
@@ -141,6 +227,7 @@ function buyget_deliver_purchase( $order_id, $attempt ) {
 				'version' => 1,
 				'type' => 'purchase_completed',
 				'event_id' => 'woo-paid-' . $order_id,
+				'session_id' => (string) $order->get_meta( '_buyget_analytics_session' ),
 				'order_id' => (string) $order_id,
 				'currency' => $order->get_currency(),
 				'revenue' => (string) $order->get_total(),

@@ -7,37 +7,169 @@
   <link rel="stylesheet" href="app.css">
   <script src="console.js" defer></script>
 </head>
-<body>
-  <header><strong>BuyGet Intelligence</strong><a href="demo">Open storefront demo <span aria-hidden="true">↗</span></a></header>
+<body class="console">
+  <header><strong class="brand"><span aria-hidden="true">B</span> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
   <main>
-    <h1>Merchant console</h1>
-    <label>Admin key<input type="password" id="adminToken" autocomplete="off" placeholder="Optional on localhost"></label>
-    <div class="layout">
-      <section>
-        <label>Store settings<select id="sites"><option value="">New store</option></select></label>
+    <section class="console-hero">
+      <div><h1 id="workspaceTitle">Store workspace</h1><p id="workspaceDescription">Connect a storefront, curate partner offers, and see how shoppers interact.</p></div>
+      <form id="loginForm" class="console-login">
+        <label>Access key<input type="password" id="adminToken" autocomplete="off" placeholder="Operator or merchant key"></label>
+        <button type="submit" id="signIn">Open console</button>
+      </form>
+      <button type="button" id="signOut" hidden>Sign out</button>
+    </section>
+    <p id="signInStatus" role="status"></p>
+    <div id="workspace" hidden>
+    <div class="workspace-toolbar">
+      <div class="store-context">
+        <label>Store<select id="sites"><option value="">New store</option></select></label>
+        <span id="storeMode" class="store-mode" hidden></span>
+      </div>
+      <nav aria-label="Workspace views">
+        <button type="button" data-view="installation" aria-current="page">Connection</button>
+        <button type="button" data-view="configuration">Store settings</button>
+        <button type="button" data-view="activity">Analytics</button>
+        <button type="button" data-view="partnerships" id="partnersView" hidden>Partners</button>
+      </nav>
+    </div>
+    <p id="message" role="status"></p>
+    <section class="workspace-panel" data-panel="configuration" hidden>
+        <h2>Store settings</h2>
+    <details id="portfolio" class="overview-panel" hidden>
+      <summary>Store overview · last 7 days</summary>
+      <button type="button" id="refreshPortfolio">Refresh overview</button>
+      <div id="portfolioStores"></div>
+    </details>
         <form id="settings">
           <label>Store ID<input name="site_id" required placeholder="my-store"></label>
           <label>Storefront origin<input name="origin" type="url" required placeholder="https://shop.example"></label>
           <label>Platform<select name="platform"><option value="auto">Automatic product detection</option><option value="woocommerce">WooCommerce</option><option value="custom">Custom store</option></select></label>
           <label>Widget container selector<input name="mount" value="#buyget-offers" required></label>
           <label class="check"><input name="enabled" type="checkbox"> Enable partner offers</label>
-          <label class="check"><input name="preview" type="checkbox"> Preview only · disable retailer links</label>
+          <label class="check"><input name="preview" type="checkbox" checked> Preview mode</label>
+          <p class="field-help" id="affiliateModeHelp">Enable retailer links after the storefront’s domain or placement is approved for the selected affiliate programs.</p>
           <label>Allowed partner IDs<input name="merchants" placeholder="rakuten:44432"></label>
           <div id="partnerPicker" aria-label="Available partner catalogs"></div>
-          <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="4" required></label>
-          <label>Rules by product ID<textarea name="rules" rows="7" spellcheck="false">{}</textarea></label>
+          <fieldset id="merchantCatalogPanel" hidden>
+            <legend>Your catalogs</legend>
+            <label class="check"><input type="checkbox" name="merchant_paused"> Pause the storefront widget</label>
+            <div id="merchantCatalogs"></div>
+          </fieldset>
+          <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="12" required></label>
+          <fieldset>
+            <legend>Default product rule</legend>
+            <label class="check"><input name="default_rule_enabled" type="checkbox"> Show offers on products without a specific rule</label>
+            <div id="defaultRuleFields" hidden>
+              <label>Bundle title<input name="default_rule_title" maxlength="120" placeholder="Complete your set"></label>
+              <label>Optional keyword filter<input name="default_rule_keywords" maxlength="120" placeholder="Leave blank to rotate across assigned catalogs"></label>
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend>Add a product rule</legend>
+            <div id="productRules" aria-label="Product rules"></div>
+            <label>Product ID or SKU<input id="ruleProduct" placeholder="For example: 26"></label>
+            <label>Bundle title<input id="ruleTitle" placeholder="Complete your gift"></label>
+            <label>Optional keyword filter<input id="ruleKeywords" placeholder="Leave blank to rotate across partners"></label>
+            <button type="button" id="addRule">Add or update rule</button>
+            <button type="button" id="previewRule">Preview saved rule</button>
+            <output id="rulePreview" for="ruleProduct"></output>
+          </fieldset>
+          <details><summary>Advanced product rules</summary><label>Rules by product ID<textarea name="rules" rows="7" spellcheck="false">{}</textarea></label></details>
           <label>Server event key<input name="server_key" type="password" autocomplete="new-password" placeholder="At least 32 characters"></label>
-          <button>Save</button>
+          <button>Save settings</button>
         </form>
-        <p id="message" role="status"></p>
-        <label>Installation code<textarea id="snippet" rows="3" readonly></textarea></label>
-      </section>
-      <section>
-        <h2>Activity over the last 30 days</h2>
+        <section id="merchantKeyPanel" hidden>
+          <button type="button" id="issueKey">Issue or rotate merchant key</button>
+          <p>Rotating a key revokes the store’s previous key.</p>
+          <label>New merchant key<input id="issuedKey" readonly></label>
+        </section>
+    </section>
+    <section class="workspace-panel" data-panel="installation">
+        <h2>Connect your storefront</h2>
+        <p>Install BuyGet on a product page, then open a one-time test link to verify the product ID and widget placement.</p>
+        <ol id="wooInstall" class="connect-steps" hidden>
+          <li><a href="woocommerce-plugin.zip">Download the WooCommerce plugin</a>.</li>
+          <li>In WordPress, open Plugins → Add New Plugin → Upload Plugin. Upload the ZIP and activate BuyGet Intelligence.</li>
+          <li>Open Settings → BuyGet Intelligence and copy the connection values below.</li>
+        </ol>
+        <label><span id="snippetLabel">Installation code</span><textarea id="snippet" rows="5" readonly></textarea></label>
+        <button type="button" id="copySnippet">Copy installation code</button>
+        <p id="installHelp"></p>
+        <fieldset id="connectionPanel" hidden>
+          <legend>Test your installation</legend>
+          <label>Product page path<input id="connectionPath" placeholder="/product/example/"></label>
+          <button type="button" id="makeConnection">Create test link</button>
+          <button type="button" id="checkConnection">Check result</button>
+          <a id="testConnectionLink" target="_blank" rel="noopener noreferrer" hidden>Open test product page ↗</a>
+          <p id="connectionResult" role="status"></p>
+          <button type="button" id="ruleFromConnection" hidden>Create a rule for this product</button>
+        </fieldset>
+    </section>
+    <section class="workspace-panel" data-panel="partnerships" hidden>
+        <h2>Partner catalog</h2>
+        <p>Review imported catalogs and manage Giftcards promotions. Choose the catalogs approved for each store in Store settings.</p>
+        <label class="catalog-filter">Category<select id="catalogCategory"><option value="">All categories</option></select></label>
+        <div id="catalogSummary"></div>
+        <section id="partnerItems" aria-labelledby="partnerItemsTitle" hidden>
+          <h3 id="partnerItemsTitle"></h3>
+          <form id="catalogSearch">
+            <label>Asset type<select name="kind"><option value="product">Products</option><option value="text">Text links</option><option value="banner">Banners</option></select></label>
+            <label>Title or category<input name="q" type="search" maxlength="120"></label>
+            <button>Search</button>
+          </form>
+          <p id="catalogItemsStatus" role="status"></p>
+          <div id="catalogItemsList"></div>
+          <div id="catalogPagination">
+            <button type="button" id="catalogPrevious">Previous</button>
+            <button type="button" id="catalogNext">Next</button>
+          </div>
+        </section>
+        <details id="partnerRefreshPanel">
+          <summary>Refresh Rakuten data</summary>
+          <p class="field-help">Product Search updates matching prices and any available stock status. Import full Product Catalog snapshots separately to refresh the full assortment. Link Locator refreshes text links and banners.</p>
+          <form id="partnerRefreshForm">
+            <label>Data source<select name="action">
+              <option value="products">Product Search · prices and availability</option>
+              <option value="creatives">Link Locator · text and banners</option>
+              <option value="partnerships">Partnerships · active advertisers</option>
+            </select></label>
+            <label id="refreshAdvertiser">Rakuten advertiser<select name="mid"></select></label>
+            <label>Temporary BuyGet channel token<input name="token" type="password" autocomplete="off" required minlength="10" maxlength="4096"></label>
+            <button id="startPartnerRefresh">Start refresh</button>
+          </form>
+          <p id="partnerRefreshStatus" role="status"></p>
+        </details>
+        <details id="giftPromotions" hidden>
+          <summary>Giftcards promotions</summary>
+          <form id="giftCandidateForm">
+            <label>Rakuten catalog<select name="mid"><option value="44432">Giftcards.com US</option><option value="54021">Giftcards Canada</option></select></label>
+            <label>Temporary Rakuten publisher token<input name="token" type="password" minlength="10" autocomplete="off" required></label>
+            <button>Read coupon candidates</button>
+          </form>
+          <p id="giftCandidateStatus" role="status"></p>
+          <div id="giftCandidateList"></div>
+          <p>Use the exact variant ID from a saved rule preview. Enter only discounts confirmed on an official Giftcards page.</p>
+          <form id="giftPromotionForm">
+            <label>Variant ID<input name="offer_id" required></label>
+            <label>Discount label<input name="label" maxlength="100" required placeholder="Save 10% on this amount"></label>
+            <label>Coupon code<input name="code" maxlength="50"></label>
+            <label>Starts in your local time<input name="starts_at" type="datetime-local" required></label>
+            <label>Ends in your local time<input name="ends_at" type="datetime-local" required></label>
+            <label>Eligible stores, denominations and restrictions<textarea name="restrictions" maxlength="700" required></textarea></label>
+            <label>Official promotion URL<input name="source_url" type="url" required></label>
+            <button>Save promotion</button>
+          </form>
+          <p id="giftPromotionStatus" role="status"></p>
+          <div id="giftPromotionList"></div>
+        </details>
+    </section>
+    <section class="workspace-panel" data-panel="activity" hidden>
+        <h2>Store activity</h2>
+        <label>Reporting window<select id="reportDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
         <button id="refresh">Refresh analytics</button>
         <label class="check"><input id="live" type="checkbox"> Refresh every 10 seconds</label>
         <div id="analytics" aria-live="polite"></div>
-      </section>
+    </section>
     </div>
   </main>
 </body>

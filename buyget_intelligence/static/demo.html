@@ -11,14 +11,24 @@
 <body>
   <header><strong>BuyGet Demo</strong><a href="admin">Settings and analytics <span aria-hidden="true">↗</span></a></header>
   <main class="demo">
-    <article data-buyget-product-id="demo-gift">
-      <h1>Greeting card</h1>
-      <p>A sample product page with live offers from the imported catalog.</p>
-      <details><summary data-buyget-action="description_opened">Product description</summary><p>A card with room for a personal message.</p></details>
-      <label class="check"><input id="consent" type="checkbox"> Allow analytics in this tab</label>
-      <button id="add">Add to demo cart</button>
-      <button id="remove" disabled>Remove from demo cart</button>
-      <p id="cart" role="status"></p>
+    <article class="demo-product" data-buyget-product-id="demo-gift" data-buyget-product-title="Greeting card"
+             data-buyget-checkout-url="?checkout=1#demo-cart">
+      <div class="demo-product-copy">
+        <h1>Greeting card</h1>
+        <p>A card with room for a personal message.</p>
+        <details><summary data-buyget-action="description_opened">Product description</summary><p>A blank card and matching envelope.</p></details>
+      </div>
+      <section class="demo-cart" id="demo-cart" aria-labelledby="cartTitle">
+        <h2 id="cartTitle">Demo cart</h2>
+        <p id="cart" role="status"></p>
+        <div id="cartActions">
+          <button type="button" id="add">Add to demo cart</button>
+          <button type="button" id="remove" disabled>Remove</button>
+          <a href="?checkout=1#demo-cart" id="demoCheckout" hidden>Go to checkout</a>
+        </div>
+        <a href="demo" id="demoContinue" hidden>Continue shopping</a>
+        <label class="check"><input id="consent" type="checkbox"> Allow analytics in this tab</label>
+      </section>
     </article>
     <div id="buyget-offers"></div>
   </main>
