@@ -1,0 +1,13 @@
+.buyget-widget { margin-block: 1.5rem; padding: clamp(1rem, 3vw, 1.65rem); border: 1px solid #d7e4dc; border-radius: 1rem; background: #f6faf7; color: #193b2c; font: inherit; }
+.buyget-widget h2 { margin: 0 0 .45rem; font-size: 1.45em; line-height: 1.2; }
+.buyget-widget h3 { margin: .85rem 0 .25rem; font-size: 1em; }
+.buyget-widget p { margin: .4rem 0 .85rem; color: #496455; }
+.buyget-widget details { padding: .85rem 0 0; margin-top: .85rem; border-top: 1px solid #d7e4dc; }
+.buyget-widget summary { cursor: pointer; font-weight: 700; }
+.buyget-widget ul { padding-left: 1.3rem; }
+.buyget-widget li { margin-block: .8rem; }
+.buyget-widget small { display: block; margin-bottom: .25rem; }
+.buyget-widget button { padding: .45rem .7rem; border: 1px solid #b5cbbd; border-radius: .5rem; background: white; color: #193b2c; cursor: pointer; font: inherit; }
+.buyget-widget button:hover, .buyget-widget button[aria-pressed="true"] { background: #e1efe6; }
+.buyget-widget a { color: #15563a; text-underline-offset: .15em; }
+.buyget-widget :focus-visible { outline: 2px solid #347752; outline-offset: .15rem; }

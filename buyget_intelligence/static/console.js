@@ -3,6 +3,7 @@
 const byId = (name) => document.getElementById(name);
 const form = byId("settings");
 const field = (name) => form.elements.namedItem(name);
+const appRoot = new URL(".", document.currentScript.src);
 let sites = [];
 const eventLabels = {
   page_viewed: "Page view", product_viewed: "Product view", page_engagement: "Active engagement",
@@ -24,7 +25,7 @@ async function admin(path, body) {
   const token = byId("adminToken").value.trim();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch(`/admin/${path}`, {method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body)});
+  const response = await fetch(new URL(`admin/${path}`, appRoot), {method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body)});
   const result = await response.json();
   if (!response.ok) throw new Error(result.error);
   return result;
@@ -82,9 +83,10 @@ async function select() {
   if (site) {
     for (const name of ["site_id", "origin", "platform", "mount", "limit"]) field(name).value = site[name];
     field("enabled").checked = site.enabled;
+    field("preview").checked = site.preview === true;
     field("merchants").value = site.merchants.join(", ");
     field("rules").value = JSON.stringify(site.rules, null, 2);
-    byId("snippet").value = `<script src="${location.origin}/sdk.js" data-site="${site.site_id}" defer></script>`;
+    byId("snippet").value = `<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}" defer></script>`;
   }
   await analytics();
 }
@@ -129,6 +131,7 @@ form.addEventListener("submit", async (event) => {
     body.merchants = body.merchants.split(",").map((mid) => mid.trim()).filter(Boolean);
     body.rules = JSON.parse(body.rules);
     body.enabled = field("enabled").checked;
+    body.preview = field("preview").checked;
     await admin("sites", body);
     await load(body.site_id);
     byId("message").textContent = "Settings saved.";

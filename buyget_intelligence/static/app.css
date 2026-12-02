@@ -1,11 +1,12 @@
-:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #162725; background: #f4f7f6; }
+:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #162725; background: #f3f6f3; }
 body { margin: 0; }
-header { display: flex; justify-content: space-between; gap: 16px; background: #153a34; color: white; padding: 16px max(20px, calc((100vw - 1140px) / 2)); }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #16352a; color: white; padding: 18px max(20px, calc((100vw - 1140px) / 2)); }
 header a { color: #dbfff3; }
-main { max-width: 1140px; margin: 28px auto; padding: 0 18px; }
+main { max-width: 1140px; margin: 38px auto; padding: 0 18px; }
+h1 { font-size: clamp(2rem, 5vw, 3.15rem); letter-spacing: -.045em; margin-top: 0; }
 h1, h2 { line-height: 1.2; }
 .layout { display: grid; grid-template-columns: minmax(270px, 380px) minmax(0, 1fr); gap: 22px; align-items: start; }
-.layout > section, .demo > article, .buyget-widget { background: white; border: 1px solid #dbe6e2; border-radius: 12px; padding: 20px; }
+.layout > section, .demo > article, .buyget-widget { background: white; border: 1px solid #dbe6e2; border-radius: 16px; padding: 24px; box-shadow: 0 5px 20px #16352a0a; }
 .layout > section { overflow: auto; }
 label { display: block; margin-bottom: 12px; font-weight: 600; }
 input, select, textarea { display: block; box-sizing: border-box; width: 100%; padding: 8px; border: 1px solid #9bb7ae; border-radius: 6px; font: inherit; }
@@ -14,6 +15,8 @@ input, select, textarea { display: block; box-sizing: border-box; width: 100%; p
 #partnerPicker button { font-size: .8rem; padding: 3px 7px; }
 .check input { display: inline-block; width: auto; margin-right: 6px; }
 button { cursor: pointer; padding: 8px 12px; border-radius: 6px; border: 1px solid #9bb7ae; background: #e5f5ef; color: #123b31; font: inherit; }
+form > button, .demo #add { background: #23563e; border-color: #23563e; color: white; }
+button:hover:not(:disabled) { filter: brightness(.95); }
 button:disabled { cursor: default; opacity: 0.6; }
 table { border-collapse: collapse; margin: 12px 0; width: 100%; font-size: .88rem; }
 td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }

@@ -2,7 +2,7 @@
   "use strict";
   const script = document.currentScript;
   if (!script?.dataset.site || window.BuyGet) return;
-  const base = new URL(script.src).origin;
+  const base = new URL(".", script.src).href.replace(/\/$/, "");
   const site = script.dataset.site;
   const storageKey = `buyget:${site}`;
   const productActions = new Set(["image_opened", "video_played", "variant_selected", "description_opened",
@@ -152,9 +152,9 @@
       collectionView.append(element("h3", label), list);
       for (const item of group) {
         const row = element("li");
-        const link = element("a", item.title);
-        link.setAttribute("href", item.url);
-        if (type === "partner") {
+        const link = element(item.url ? "a" : "span", item.title);
+        if (item.url) link.setAttribute("href", item.url);
+        if (type === "partner" && item.url) {
           link.target = "_blank";
           link.rel = "sponsored noopener";
           link.addEventListener("click", () => send("offer_clicked", {offer_id: item.id, product_id: item.productId}));
@@ -171,9 +171,11 @@
     }
   }
 
-  function offerCard(offer) {
-    if (typeof offer.affiliate_url !== "string" || !/^https?:\/\/[^\s]+$/i.test(offer.affiliate_url)) return null;
-    const link = element("a", offer.title);
+  function offerCard(offer, preview) {
+    const validUrl = typeof offer.affiliate_url === "string" && /^https?:\/\/[^\s]+$/i.test(offer.affiliate_url);
+    if (!validUrl && !preview) return null;
+    const link = element(validUrl ? "a" : "strong", offer.title);
+    if (validUrl) {
     link.setAttribute("href", offer.affiliate_url);
     link.target = "_blank";
     link.rel = "sponsored noopener";
@@ -181,6 +183,7 @@
     link.addEventListener("auxclick", (event) => {
       if (event.button === 1) send("offer_clicked", {offer_id: offer.id});
     });
+    }
     const row = element("li");
     row.dataset.offer = offer.id;
     const details = [offer.merchant, [offer.price, offer.currency].filter(Boolean).join(" ")].filter(Boolean);
@@ -205,11 +208,20 @@
 
   function render(result) {
     mount.replaceChildren();
-    const items = result.offers.map(offerCard).filter(Boolean);
+    const items = result.offers.map((offer) => offerCard(offer, result.preview)).filter(Boolean);
     if (!items.length) return;
+    if (!document.querySelector("link[data-buyget-styles]")) {
+      const stylesheet = element("link");
+      stylesheet.rel = "stylesheet";
+      stylesheet.href = `${base}/widget.css`;
+      stylesheet.dataset.buygetStyles = "";
+      document.head.append(stylesheet);
+    }
     const panel = element("section");
     panel.className = "buyget-widget";
-    panel.append(element("h2", "Complete your set"), element("p", "We may earn a commission from partner links. Each partner handles its own checkout."));
+    panel.append(element("h2", "Complete your set"), element("p", result.preview
+      ? "Pilot preview. Retailer links are disabled."
+      : "We may earn a commission from partner links. Each partner handles its own checkout."));
     const ownKey = `own:${product.id}`;
     if (product.title) {
       const save = element("button");

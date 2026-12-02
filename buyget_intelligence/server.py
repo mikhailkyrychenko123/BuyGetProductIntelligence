@@ -57,11 +57,13 @@ def initialize(base, demo_affiliates=True):
                 site_id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(site_id, order_id)
             );
         """)
-        db.execute("INSERT OR IGNORE INTO sites(site_id, settings) VALUES ('local-demo', ?)", (json.dumps({
+        demo_settings = {
             "origin": base, "platform": "auto", "mount": "#buyget-offers",
             "enabled": demo_affiliates, "limit": 4, "merchants": ["44432"],
             "rules": {"demo-gift": {"title": "Gift card collection", "keywords": "gift", "bundle": True}},
-        }),))
+        }
+        db.execute("INSERT OR IGNORE INTO sites(site_id, settings) VALUES ('local-demo', ?)", (json.dumps(demo_settings),))
+        db.execute("UPDATE sites SET settings=json_set(settings, '$.origin', ?) WHERE site_id='local-demo'", (base,))
 
 
 def clean_settings(body):
@@ -85,7 +87,8 @@ def clean_settings(body):
             raise ValueError("Check the product ID, title, keywords and bundle flag")
     return {
         "origin": origin, "platform": platform, "mount": str(body.get("mount", "#buyget-offers"))[:160],
-        "enabled": body.get("enabled") is True, "limit": min(12, max(1, int(body.get("limit", 4)))),
+        "enabled": body.get("enabled") is True, "preview": body.get("preview") is True,
+        "limit": min(12, max(1, int(body.get("limit", 4)))),
         "merchants": list(dict.fromkeys(merchants)), "rules": rules,
     }
 
@@ -118,8 +121,10 @@ def offers(settings, product_id):
                 break
     for item in items:
         item["id"] = ":".join(item[key] for key in ("network", "merchant_id", "source", "item_id"))
+        if settings.get("preview"):
+            item["affiliate_url"] = ""
     bundle = {"id": "bundle:" + product_id, "title": rule.get("title") or "Complete your set"} if len(items) >= 2 and rule.get("bundle") else None
-    return {"offers": items, "bundle": bundle}
+    return {"offers": items, "bundle": bundle, "preview": settings.get("preview", False)}
 
 
 def validate_event(body, server_side):
@@ -204,11 +209,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def route(self):
         path = urlsplit(self.path)
+        prefix = getattr(self.server, "prefix", "")
+        if prefix and not path.path.startswith(prefix + "/"):
+            if path.path == prefix and self.command == "GET":
+                self.send_response(308)
+                self.send_header("Location", prefix + "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            return self.respond(404, {"error": "Unknown endpoint"})
+        path = path._replace(path=path.path[len(prefix):])
         query = parse_qs(path.query)
         site_id = query.get("site", [""])[0]
         origin = self.headers.get("Origin", "")
         try:
-            if self.command == "GET" and path.path in ("/", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css"):
+            if self.command == "GET" and path.path in ("/", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css", "/widget.css"):
                 filename = {"/": "admin.html", "/admin": "admin.html", "/demo": "demo.html"}.get(path.path, path.path[1:])
                 types = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
                 file = ROOT / "static" / filename
@@ -343,16 +358,22 @@ def main():
     parser.add_argument("--public-url")
     parser.add_argument("--open", action="store_true", help="Open the local merchant console")
     args = parser.parse_args()
-    base = args.public_url or f"http://127.0.0.1:{args.port}"
+    public_url = args.public_url or f"http://127.0.0.1:{args.port}"
+    parsed = urlsplit(public_url)
+    base = f"{parsed.scheme}://{parsed.netloc}"
+    prefix = parsed.path.rstrip("/")
     clean_settings({"origin": base})
+    if parsed.query or parsed.fragment or (prefix and not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)+", prefix)):
+        parser.error("Invalid public URL path")
     if args.public_url and not ADMIN_TOKEN:
         parser.error("--public-url requires BUYGET_ADMIN_TOKEN")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.base = base
+        server.prefix = prefix
         initialize(server.base, demo_affiliates=not args.public_url)
-        print(f"BuyGet Intelligence: {server.base}", flush=True)
+        print(f"BuyGet Intelligence: {server.base}{prefix}", flush=True)
         if args.open:
-            browser = threading.Thread(target=webbrowser.open, args=(server.base + "/admin",), daemon=True)
+            browser = threading.Thread(target=webbrowser.open, args=(server.base + prefix + "/admin",), daemon=True)
             browser.start()
         server.serve_forever()
 
