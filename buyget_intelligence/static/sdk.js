@@ -9,7 +9,7 @@
   const productActions = new Set(["image_opened", "video_played", "variant_selected", "description_opened",
     "specifications_opened", "reviews_opened", "wishlist_added", "wishlist_removed", "share_clicked"]);
   const pageEvents = new Set(["page_viewed", "page_engagement", "scroll_depth", "search_results_viewed", "checkout_started",
-    "collection_opened", "retailer_tabs_requested"]);
+    "collection_opened"]);
   let settings;
   let product;
   let mount;
@@ -19,6 +19,8 @@
   const collection = new Map();
   let collectionView;
   let collectionPanel;
+  let collectionBackdrop;
+  let collectionOpener;
   let collectionTab;
   let activeScenario = "";
   let scenarioRequest = 0;
@@ -174,7 +176,7 @@
       sessionStorage.removeItem(storageKey + ":collection");
     } catch { /* Collection remains usable in memory when storage is unavailable. */ }
     renderCollection();
-    const width = Math.min(360, innerWidth * .25);
+    const width = Math.min(368, innerWidth * .38);
     const cartEdge = document.querySelector("form.cart, [data-buyget-purchase-controls]")?.getBoundingClientRect().right
       ?? mount?.getBoundingClientRect().right ?? innerWidth;
     if (collectionPanel && collection.size && settings.saved_panel !== "manual" &&
@@ -243,6 +245,19 @@
       collectionView.append(element("h3", label), list);
       for (const item of group) {
         const row = element("li");
+        const entry = element(item.url ? "a" : "div");
+        entry.className = "buyget-saved-entry";
+        if (item.url) entry.href = item.url;
+        if (type === "partner" && item.url) {
+          entry.target = "_blank";
+          entry.rel = "sponsored nofollow noopener";
+          const track = () => send("offer_clicked", {offer_id: item.id, product_id: item.productId,
+            scenario: item.scenario, placement: "collection"});
+          entry.addEventListener("click", track);
+          entry.addEventListener("auxclick", (event) => { if (event.button === 1) track(); });
+        } else if (item.url) {
+          entry.addEventListener("click", () => send("collection_store_item_clicked", {product_id: item.productId, placement: "collection"}));
+        }
         if (item.image) {
           const image = element("img");
           image.alt = "";
@@ -256,26 +271,17 @@
             image.src = item.image;
             image.addEventListener("error", () => { image.hidden = true; });
           }
-          row.append(image);
-        }
-        const link = element(item.url ? "a" : "span", type === "partner" && item.url ? "Open retailer ↗" : item.title);
-        if (item.url) link.setAttribute("href", item.url);
-        if (type === "partner" && item.url) {
-          link.target = "_blank";
-          link.rel = "sponsored nofollow noopener";
-          link.addEventListener("click", () => send("offer_clicked", {offer_id: item.id, product_id: item.productId,
-            scenario: item.scenario, placement: "collection"}));
-        } else if (item.url) {
-          link.addEventListener("click", () => send("collection_store_item_clicked", {product_id: item.productId, placement: "collection"}));
+          entry.append(image);
         }
         const details = element("div");
         details.className = "buyget-saved-details";
-        if (type === "partner" && item.url) details.append(element("strong", item.title));
-        details.append(link);
+        details.append(element("strong", item.title));
         if (item.merchant) details.append(element("small", item.merchant));
         if (item.price) details.append(element("small", formatPrice(item)));
         if (item.type === "partner" && item.available === false) details.append(element("small", "Offer currently unavailable"));
-        const remove = element("button", "Remove");
+        const remove = element("button", "×");
+        remove.className = "buyget-saved-remove";
+        remove.setAttribute("aria-label", `Remove ${item.title} from saved items`);
         remove.type = "button";
         remove.addEventListener("click", () => {
           collection.delete(item.id);
@@ -284,21 +290,10 @@
           else send("own_item_removed", {product_id: item.productId, placement: "collection"});
           collectionChanged();
         });
-        row.append(details, remove);
+        entry.append(details);
+        row.append(entry, remove);
         list.append(row);
       }
-    }
-    const links = [...collection.values()].filter((row) => row.type === "partner" && row.url);
-    if (links.length > 1 && !script.dataset.buygetCheckout) {
-      const all = element("button", `Open ${Math.min(links.length, 3)} retailer tabs`);
-      all.type = "button";
-      all.addEventListener("click", () => {
-        send("retailer_tabs_requested", {collection_size: Math.min(links.length, 3)});
-        for (const item of links.slice(0, 3)) {
-          window.open(item.url, "_blank", "noopener,noreferrer");
-        }
-      });
-      collectionView.append(all, element("small", "If your browser blocks tabs, open each retailer above."));
     }
     if (product?.checkoutUrl && [...collection.values()].some((row) => row.type === "own")) {
       const checkout = element("a", "Go to this store’s checkout");
@@ -310,13 +305,16 @@
     }
   }
 
-  function openCollectionPanel() {
+  function openCollectionPanel(event) {
     if (!collectionPanel.hidden) return;
+    collectionOpener = event?.currentTarget || null;
     collectionPanel.hidden = false;
+    collectionBackdrop.hidden = false;
     collectionTab.hidden = true;
     collectionTab.setAttribute("aria-expanded", "true");
     renderCollection();
     refreshSavedOffers();
+    if (collectionOpener) collectionPanel.querySelector("button").focus();
     try { localStorage.setItem(storageKey + ":drawer-seen", "1"); } catch { /* Storage can be disabled. */ }
     send("collection_opened", {collection_size: collection.size});
   }
@@ -348,16 +346,30 @@
     collectionPanel.className = "buyget-widget buyget-saved-panel";
     collectionPanel.hidden = true;
     collectionPanel.setAttribute("aria-label", "Saved partner finds");
-    const close = element("button", "Close");
+    const close = element("button", "×");
+    close.className = "buyget-saved-close";
+    close.setAttribute("aria-label", "Close saved items");
     close.type = "button";
-    close.addEventListener("click", () => {
+    const dismiss = () => {
       collectionPanel.hidden = true;
+      collectionBackdrop.hidden = true;
       collectionTab.setAttribute("aria-expanded", "false");
       renderCollection();
-      if (!collectionTab.hidden) collectionTab.focus();
-    });
-    collectionPanel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") close.click();
+      if (collectionOpener?.isConnected && !collectionOpener.hidden) collectionOpener.focus();
+      else if (!collectionTab.hidden) collectionTab.focus();
+      collectionOpener = null;
+    };
+    close.addEventListener("click", dismiss);
+    collectionBackdrop = element("div");
+    collectionBackdrop.className = "buyget-saved-backdrop";
+    collectionBackdrop.hidden = true;
+    collectionBackdrop.setAttribute("aria-hidden", "true");
+    collectionBackdrop.addEventListener("click", dismiss);
+    document.addEventListener("keydown", (event) => {
+      if (!collectionPanel.hidden && event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        dismiss();
+      }
     });
     collectionView = element("div");
     collectionPanel.append(close, element("h2", "Saved partner finds"), element("p", "Partner items are purchased separately."), collectionView);
@@ -366,7 +378,7 @@
     collectionTab.type = "button";
     collectionTab.setAttribute("aria-expanded", "false");
     collectionTab.addEventListener("click", openCollectionPanel);
-    document.body.append(collectionTab, collectionPanel);
+    document.body.append(collectionTab, collectionBackdrop, collectionPanel);
     renderCollection();
   }
 
@@ -410,8 +422,12 @@
     let offer = variants[0];
     const row = element("li");
     row.className = "buyget-offer";
-    const media = element("div");
+    const media = element("a");
     media.className = "buyget-offer-media";
+    media.setAttribute("aria-label", `Visit retailer for ${group.title}`);
+    const titleLink = element("a", group.title);
+    const title = element("h3");
+    title.append(titleLink);
     const image = element("img");
     image.alt = "";
     image.loading = "lazy";
@@ -425,13 +441,18 @@
     const availability = element("small");
     const terms = group.gift_card ? element("dialog") : null;
     const promotion = group.gift_card ? element("details") : null;
-    const link = element("a", "Visit retailer");
+    const link = element("a", "Visit retailer ↗");
     link.className = "buyget-retailer-link";
-    link.target = "_blank";
-    link.rel = "sponsored nofollow noopener";
+    const retailerLinks = [media, titleLink, link];
     const trackClick = () => send("offer_clicked", {offer_id: offer.id, placement: "carousel"});
-    link.addEventListener("click", trackClick);
-    link.addEventListener("auxclick", (event) => { if (event.button === 1) trackClick(); });
+    for (const anchor of retailerLinks) {
+      anchor.target = "_blank";
+      anchor.rel = "sponsored nofollow noopener";
+      anchor.addEventListener("click", () => { if (anchor.hasAttribute("href")) trackClick(); });
+      anchor.addEventListener("auxclick", (event) => {
+        if (event.button === 1 && anchor.hasAttribute("href")) trackClick();
+      });
+    }
     const toggle = element("button");
     toggle.type = "button";
     toggle.className = "buyget-save-offer";
@@ -461,13 +482,15 @@
       loadOfferImage(image, placeholder, offer);
       const valid = !preview && /^https?:\/\/[^\s]+$/i.test(offer.affiliate_url || "");
       link.hidden = !valid;
-      if (valid) link.setAttribute("href", offer.affiliate_url);
-      else link.removeAttribute("href");
+      for (const anchor of retailerLinks) {
+        if (valid) anchor.setAttribute("href", offer.affiliate_url);
+        else anchor.removeAttribute("href");
+      }
       if (terms) updateTerms();
       if (promotion) updatePromotion();
       label();
     }
-    row.append(media, element("h3", group.title), merchant, price, availability);
+    row.append(media, title, merchant, price, availability);
     if (variants.length > 1) {
       const picker = element("select");
       picker.setAttribute("aria-label", `Amount for ${group.title}`);
@@ -701,9 +724,7 @@
     openCollection.className = "buyget-open-collection";
     const updateCollectionButton = () => { openCollection.hidden = !collection.size; };
     updateCollectionButton();
-    openCollection.addEventListener("click", () => {
-      openCollectionPanel();
-    });
+    openCollection.addEventListener("click", openCollectionPanel);
     mount.addEventListener("buyget:collection-update", updateCollectionButton, {signal: renderListeners.signal});
     if (collectionPanel) actions.append(openCollection);
     panel.append(actions);

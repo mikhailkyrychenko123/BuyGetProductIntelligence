@@ -229,6 +229,9 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .landing-rakuten img { display: block; width: min(100%, 24rem); height: auto; mix-blend-mode: multiply; }
 .landing-cta, .public-landing #registerForm button { display: inline-block; background: #ffc426; color: #30200e; border: 1px solid #f0b40f; border-radius: .6rem; padding: .7rem 1.05rem; font-weight: 750; text-decoration: none; }
 .landing-hero .landing-cta { padding: .55rem .85rem; font-size: .94rem; }
+.landing-hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.landing-hero .landing-live-demo { display: inline-flex; align-items: center; gap: .45rem; color: #432017; background: #fffaf1; border-color: #aa7639; }
+.landing-hero .landing-live-demo:hover { background: #f8e7cd; text-decoration: none; }
 .landing-showcase { min-width: 0; }
 .landing-slide { margin: 0; }
 .landing-slide > img, .landing-story img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: contain; mix-blend-mode: multiply; border-radius: .8rem; }
@@ -255,6 +258,12 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .landing-steps { padding-inline-start: 1.2rem; }
 .landing-steps li + li { margin-top: .45rem; }
 #how-it-works .landing-cta { margin-top: 1.35rem; }
+.landing-footer { padding: 1.5rem 0; border-top: 1px solid #eadccd; }
+a.landing-portfolio { display: inline-flex; align-items: center; gap: .8rem; padding: .5rem .9rem .5rem .5rem; color: #432017; background: #fff9ef; border: 1px solid #ecdcca; border-radius: .9rem; }
+.landing-portfolio .setup-art { width: 3.25rem; flex: 0 0 auto; }
+.landing-portfolio strong { display: block; font: 700 1.15rem Georgia, serif; }
+.landing-portfolio strong + span { color: #684831; font-size: .9rem; }
+.landing-portfolio-arrow { margin-inline-start: .35rem; color: #79501d; }
 .store-mode { border: 1px solid transparent; }
 button.store-mode:not(:disabled):hover { border-color: currentColor; }
 .store-removal { margin-top: 1rem; }
