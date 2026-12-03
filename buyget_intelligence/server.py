@@ -378,6 +378,12 @@ def offers(settings, product_id, scenario="", product_title="", scenario_evidenc
     overrides = settings.get("_occasion_overrides", {})
     options = [{"id": option["id"], "label": overrides.get(option["id"], {}).get("label") or option["label"]}
                for option in options if option["id"] in selected and overrides.get(option["id"], {}).get("enabled", True)][:MAX_OCCASIONS]
+    if settings.get("_landing_demo"):
+        options = [{"id": key, "label": overrides.get(key, {}).get("label") or SCENARIOS[key][0]}
+                   for key in DEFAULT_OCCASIONS]
+        if scenario in DEFAULT_OCCASIONS and scenario not in available:
+            return {"offers": [], "bundle": None, "preview": settings.get("preview", False),
+                    "scenarios": options, "scenario": scenario}
     if scenario not in {option["id"] for option in options}:
         scenario = ""
     scenario = scenario if scenario in available else ""
@@ -806,6 +812,9 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(connect()) as db:
                     scoped = db.execute("SELECT widget,title,analytics FROM connected_products WHERE site_id=? AND product_id=?", (site_id, product)).fetchone()
                     settings = {**settings, "_occasion_overrides": occasion_overrides(db), "_custom_occasions": custom_occasions(db)}
+                    if site_id == "local-demo" and product == "demo-gift" and query.get("display") == ["landing"]:
+                        settings = {**settings, "_landing_demo": True, "scenarios_enabled": True}
+                        scenarios_enabled = True
                     if scenarios_enabled and settings.get("analytics_enabled", True) and (not scoped or scoped["analytics"]):
                         for row in db.execute("""SELECT json_extract(payload,'$.scenario') AS scenario,
                             COUNT(DISTINCT CASE WHEN event_type='offer_impression' THEN NULLIF(session_id,'') END) AS seen,
@@ -1228,11 +1237,11 @@ class Handler(BaseHTTPRequestHandler):
                     rows = db.execute("""SELECT products.* FROM connected_products AS products
                         JOIN storefront_product_pages AS pages ON pages.site_id=products.site_id
                           AND rtrim(products.url, '/')=rtrim(? || pages.path, '/')
-                        WHERE products.site_id=? ORDER BY products.seen DESC, products.product_id LIMIT 100""",
+                        WHERE products.site_id=? ORDER BY products.seen DESC, products.product_id""",
                         (config["origin"], target)).fetchall()
                 else:
                     rows = db.execute("""SELECT * FROM connected_products WHERE site_id=?
-                        ORDER BY seen DESC, product_id LIMIT 100""", (target,)).fetchall()
+                        ORDER BY seen DESC, product_id""", (target,)).fetchall()
                 return self.respond(200, [dict(row) for row in rows])
             if path == "/admin/rakuten-report" and self.command in ("GET", "POST"):
                 target = scope or site
@@ -1281,7 +1290,8 @@ class Handler(BaseHTTPRequestHandler):
                     action = body.get("action")
                     if action == "sync":
                         sid = body.get("sid")
-                        if not isinstance(sid, str) or not re.fullmatch(r"[0-9]{1,20}", sid):
+                        sid = sid.strip() if isinstance(sid, str) else ""
+                        if not re.fullmatch(r"[0-9]{1,20}", sid):
                             raise ValueError("Enter a numeric Rakuten SID.")
                         partners = read_rakuten_partners(body.get("token"))
                         db.execute("""INSERT INTO rakuten_workspaces (site_id, sid, partners, queued) VALUES (?, ?, ?, '{}')

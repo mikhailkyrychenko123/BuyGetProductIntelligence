@@ -808,103 +808,161 @@ byId("networkProfile").addEventListener("submit", async (event) => {
 });
 
 let productListRequest = 0;
+let productListSite = "";
+let productListRows = [];
+let productListPage = 0;
+function renderProductListPage() {
+  const managed = usesProductPageSetup(selectedStore());
+  const container = byId(managed ? "productPageRows" : "connectedProducts");
+  const search = byId("connectedProductSearch").value.trim().toLowerCase();
+  const size = Number(byId("connectedProductPageSize").value);
+  const entries = [...container.querySelectorAll(":scope > [data-product-search]")];
+  const matches = entries.filter(row => row.dataset.productSearch.includes(search));
+  const pages = Math.ceil(matches.length / size);
+  productListPage = Math.min(productListPage, Math.max(0, pages - 1));
+  const start = productListPage * size;
+  const visible = new Set(matches.slice(start, start + size));
+  for (const row of entries) row.hidden = !visible.has(row);
+  byId("connectedProductPagination").hidden = pages < 2;
+  byId("connectedProductPrevious").disabled = productListPage === 0;
+  byId("connectedProductNext").disabled = productListPage + 1 >= pages;
+  byId("connectedProductCount").textContent = matches.length
+    ? `${start + 1}–${Math.min(start + size, matches.length)} of ${matches.length}`
+    : search ? "No matching products." : "";
+}
+function attachProductPreviews(site) {
+  const endpoint = `connected-products?site=${encodeURIComponent(site)}`;
+  const rows = productListSite === site ? productListRows : [];
+  const byPath = new Map(rows.filter(product => product.url).map(product => [new URL(product.url).pathname.replace(/\/$/, "") || "/", product]));
+  const byId = new Map(rows.map(product => [product.product_id, product]));
+  for (const row of document.querySelectorAll("#productPageRows > [data-product-path]")) {
+    const product = byPath.get(row.dataset.productPath) || byId.get(row.dataset.productId);
+    const preview = row.querySelector(".product-page-preview");
+    row.dataset.productSearch = [product?.title, product?.product_id, row.dataset.productPath].filter(Boolean).join(" ").toLowerCase();
+    const key = product ? JSON.stringify(product) : "";
+    if (preview.dataset.rendered !== key) {
+      preview.dataset.rendered = key;
+      preview.replaceChildren(...(product ? [connectedProductCard(product, site, endpoint, true)] : []));
+    }
+    preview.hidden = !product;
+  }
+  renderProductListPage();
+}
 async function loadConnectedProducts() {
   const site = byId("sites").value;
   const output = byId("connectedProducts");
   const request = ++productListRequest;
-  output.textContent = site ? "Loading products…" : "Select a saved store.";
-  if (!site) return;
+  const managed = usesProductPageSetup(selectedStore());
+  output.hidden = managed;
+  if (productListSite !== site) {
+    productListSite = site;
+    productListRows = [];
+    productListPage = 0;
+    byId("connectedProductSearch").value = "";
+  }
+  if (!managed) output.textContent = site ? "Loading products…" : "Select a saved store.";
+  if (!site) { renderProductListPage(); return; }
   const endpoint = `connected-products?site=${encodeURIComponent(site)}`;
   const rows = await admin(endpoint);
-  if (productListRequest !== request) return;
-  if (!rows.length) {
-    output.textContent = customPageStore
-      ? "Save a product page above and open it to discover the product."
-      : "Open a product page on the connected store to discover it.";
-    return;
+  if (productListRequest !== request || byId("sites").value !== site) return;
+  productListRows = rows;
+  if (managed) {
+    output.replaceChildren();
+    attachProductPreviews(site);
+  } else {
+    output.replaceChildren(...rows.map(product => connectedProductCard(product, site, endpoint, false)));
+    if (!rows.length) output.textContent = "Open a product page on the connected store to discover it.";
+    renderProductListPage();
   }
-  output.replaceChildren(...rows.map((product) => {
-    const card = document.createElement("form");
-    card.className = "connected-product";
-    const image = document.createElement("img");
-    image.alt = "";
-    image.loading = "lazy";
-    image.referrerPolicy = "no-referrer";
-    const thumbnail = document.createElement("div");
-    thumbnail.className = "connected-product-thumbnail";
-    const fallback = document.createElement("span");
-    fallback.textContent = "No image yet";
-    fallback.hidden = Boolean(product.image);
-    image.addEventListener("error", () => { image.hidden = true; fallback.hidden = false; });
-    if (product.image) image.src = product.image;
-    else image.hidden = true;
-    thumbnail.append(image, fallback);
-    const detail = document.createElement("div");
-    const title = document.createElement(product.url ? "a" : "strong");
-    title.textContent = product.title || product.product_id;
-    if (product.url) {
-      title.href = product.url;
-      title.target = "_blank";
-      title.rel = "noopener noreferrer";
-    }
-    const price = document.createElement("p");
-    price.textContent = product.price ? [product.price, product.currency].filter(Boolean).join(" ") : "Price unavailable";
-    detail.append(title, price);
-    const controls = Object.fromEntries([["widget", "Show partner offers"], ["analytics", "Collect analytics"]].map(([key, label]) => {
-      const wrapper = document.createElement("label");
-      wrapper.className = "check";
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.checked = Boolean(product[key]);
-      wrapper.append(input, label);
-      detail.append(wrapper);
-      return [key, input];
-    }));
-    const button = document.createElement("button");
-    button.textContent = "Save product settings";
-    const summary = document.createElement("small");
-    const reflect = () => {
-      summary.textContent = `On this product: offers ${controls.widget.checked ? "on" : "off"} · analytics ${controls.analytics.checked ? "on" : "off"}`;
-    };
-    for (const input of Object.values(controls)) input.addEventListener("change", reflect);
-    reflect();
-    detail.append(summary);
-    const status = document.createElement("p");
-    status.setAttribute("role", "status");
-    const actions = document.createElement("div");
-    actions.className = "connected-product-actions";
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "connected-product-remove";
-    remove.textContent = "Remove product";
-    remove.addEventListener("click", async () => {
-      if (!window.confirm(`Remove ${title.textContent} from BuyGet?`)) return;
-      remove.disabled = button.disabled = true;
-      try {
-        await admin(endpoint, {action: "remove", product_id: product.product_id});
-        if (byId("sites").value !== site) return;
-        if (customPageStore?.site_id === site) await selectProductPageRows(customPageStore);
-        await loadConnectedProducts();
-      } catch (error) { status.textContent = error.message; }
-      finally { remove.disabled = button.disabled = false; }
-    });
-    actions.append(button, remove);
-    card.append(thumbnail, detail, actions, status);
-    card.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      button.disabled = true;
-      try {
-        await admin(endpoint, {product_id: product.product_id, widget: controls.widget.checked, analytics: controls.analytics.checked});
-        status.textContent = "Saved.";
-      } catch (error) { status.textContent = error.message; }
-      finally { button.disabled = false; }
-    });
-    return card;
-  }));
 }
+function connectedProductCard(product, site, endpoint, managed) {
+  const card = document.createElement("form");
+  card.className = "connected-product";
+  if (!managed) card.dataset.productSearch = [product.title, product.product_id, product.url].filter(Boolean).join(" ").toLowerCase();
+  const image = document.createElement("img");
+  image.alt = "";
+  image.loading = "lazy";
+  image.referrerPolicy = "no-referrer";
+  const thumbnail = document.createElement("div");
+  thumbnail.className = "connected-product-thumbnail";
+  const fallback = document.createElement("span");
+  fallback.textContent = "No image yet";
+  fallback.hidden = Boolean(product.image);
+  image.addEventListener("error", () => { image.hidden = true; fallback.hidden = false; });
+  if (product.image) image.src = product.image;
+  else image.hidden = true;
+  thumbnail.append(image, fallback);
+  const detail = document.createElement("div");
+  const title = document.createElement(product.url ? "a" : "strong");
+  title.textContent = product.title || product.product_id;
+  if (product.url) {
+    title.href = product.url;
+    title.target = "_blank";
+    title.rel = "noopener noreferrer";
+  }
+  const price = document.createElement("p");
+  price.textContent = product.price ? [product.price, product.currency].filter(Boolean).join(" ") : "Price unavailable";
+  detail.append(title, price);
+  const controls = Object.fromEntries([["widget", "Show partner offers"], ["analytics", "Collect analytics"]].map(([key, label]) => {
+    const wrapper = document.createElement("label");
+    wrapper.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = Boolean(product[key]);
+    wrapper.append(input, label);
+    detail.append(wrapper);
+    return [key, input];
+  }));
+  const button = document.createElement("button");
+  button.textContent = "Save product settings";
+  const summary = document.createElement("small");
+  const reflect = () => {
+    summary.textContent = `On this product: offers ${controls.widget.checked ? "on" : "off"} · analytics ${controls.analytics.checked ? "on" : "off"}`;
+  };
+  for (const input of Object.values(controls)) input.addEventListener("change", reflect);
+  reflect();
+  detail.append(summary);
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const actions = document.createElement("div");
+  actions.className = "connected-product-actions";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "connected-product-remove";
+  remove.textContent = "Remove product";
+  remove.addEventListener("click", async () => {
+    if (!window.confirm(`Remove ${title.textContent} from BuyGet?`)) return;
+    remove.disabled = button.disabled = true;
+    try {
+      await admin(endpoint, {action: "remove", product_id: product.product_id});
+      if (byId("sites").value !== site) return;
+      if (customPageStore?.site_id === site) await selectProductPageRows(customPageStore);
+      await loadConnectedProducts();
+    } catch (error) { status.textContent = error.message; }
+    finally { remove.disabled = button.disabled = false; }
+  });
+  actions.append(button);
+  if (!managed) actions.append(remove);
+  card.append(thumbnail, detail, actions, status);
+  card.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    button.disabled = true;
+    try {
+      await admin(endpoint, {product_id: product.product_id, widget: controls.widget.checked, analytics: controls.analytics.checked});
+      status.textContent = "Saved.";
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  });
+  return card;
+}
+byId("connectedProductSearch").addEventListener("input", () => { productListPage = 0; renderProductListPage(); });
+byId("connectedProductPageSize").addEventListener("change", () => { productListPage = 0; renderProductListPage(); });
+byId("connectedProductPrevious").addEventListener("click", () => { productListPage -= 1; renderProductListPage(); });
+byId("connectedProductNext").addEventListener("click", () => { productListPage += 1; renderProductListPage(); });
 byId("refreshConnectedProducts").addEventListener("click", () => loadConnectedProducts().catch(showError));
 
 let rakutenWorkspace;
+let rakutenWorkspaceSite;
 let rakutenRequest = 0;
 let rakutenPage = 1;
 const rakutenSite = () => byId("sites").value;
@@ -914,24 +972,31 @@ async function loadRakutenWorkspace() {
   const request = ++rakutenRequest;
   const site = rakutenSite();
   const status = byId("rakutenWorkspaceStatus");
-  rakutenWorkspace = null;
-  byId("rakutenActiveSource").textContent = site ? "Loading offer source…" : "Select a saved store first.";
-  byId("sharedRakutenRows").replaceChildren();
-  byId("useSharedRakuten").hidden = true;
-  byId("rakutenWorkspaceRows").replaceChildren();
-  byId("rakutenFeedStatus").textContent = "";
-  byId("rakutenSwitch").disabled = true;
-  byId("rakutenWorkspaceCount").textContent = "";
-  byId("rakutenPrev").disabled = true;
-  byId("rakutenNext").disabled = true;
-  byId("rakutenPageLabel").textContent = "";
+  const directoryStatus = byId("rakutenDirectoryStatus");
+  const sameStore = Boolean(site && rakutenWorkspace && rakutenWorkspaceSite === site);
+  if (!sameStore) {
+    rakutenWorkspace = null;
+    byId("rakutenActiveSource").textContent = site ? "Loading offer source…" : "Select a saved store first.";
+    byId("sharedRakutenRows").replaceChildren();
+    byId("useSharedRakuten").hidden = true;
+    byId("rakutenWorkspaceRows").replaceChildren();
+    byId("rakutenFeedStatus").textContent = "";
+    byId("rakutenSwitch").disabled = true;
+    byId("rakutenWorkspaceCount").textContent = "";
+    byId("rakutenPrev").disabled = true;
+    byId("rakutenNext").disabled = true;
+    byId("rakutenPageLabel").textContent = "";
+    byId("rakutenChannel").elements.sid.value = "";
+    byId("rakutenChannel").elements.token.value = "";
+  }
   byId("rakutenChannel").hidden = !site;
-  status.textContent = site ? "Loading advertiser workspace…" : "Select a saved store first.";
+  directoryStatus.textContent = site ? (sameStore ? "Updating partnership statuses…" : "Loading advertisers…") : "Select a saved store first.";
   if (!site) return;
   try {
     const data = await admin(rakutenEndpoint(site));
     if (request !== rakutenRequest) return;
     rakutenWorkspace = data;
+    rakutenWorkspaceSite = site;
     const market = byId("rakutenMarket");
     const selectedMarket = market.value;
     const markets = [...new Set(Object.values(data.directory).map((row) => row.market))].sort();
@@ -945,8 +1010,7 @@ async function loadRakutenWorkspace() {
     byId("rakutenFeedStatus").textContent = data.sftp_configured
       ? "Private feed catalog connected. Imports are shown separately from partnership status."
       : "A private SFTP catalog can be connected by the BuyGet operator.";
-    byId("rakutenChannel").elements.sid.value = data.sid;
-    byId("rakutenChannel").elements.token.value = "";
+    if (!sameStore || !byId("rakutenChannel").elements.sid.value) byId("rakutenChannel").elements.sid.value = data.sid;
     const filter = byId("rakutenFilter");
     const hasRelationships = Boolean(data.sid) && (data.relationships_complete || Object.keys(data.partners).length > 0);
     for (const option of filter.options) {
@@ -957,13 +1021,13 @@ async function loadRakutenWorkspace() {
     byId("rakutenFilterHelp").textContent = hasRelationships
       ? "Directory filters are available. Partnership statuses reflect the last sync for this channel."
       : "Search, market and feed filters work without a token. Sync a channel to unlock Pending and Active filters.";
-    status.textContent = Object.keys(data.directory).length ? "" : "The advertiser directory is unavailable on this server.";
+    directoryStatus.textContent = Object.keys(data.directory).length ? "" : "The advertiser directory is unavailable on this server.";
     renderRakutenWorkspace();
     renderSharedRakuten();
   } catch (error) {
     if (request === rakutenRequest) {
       status.textContent = error.message;
-      byId("rakutenActiveSource").textContent = error.message;
+      directoryStatus.textContent = error.message;
     }
   }
 }
@@ -1098,8 +1162,8 @@ byId("rakutenSourceDialog").addEventListener("close", async (event) => {
 });
 byId("rakutenChannel").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const body = Object.fromEntries(new FormData(event.currentTarget));
-  event.currentTarget.elements.token.value = "";
+  const form = event.currentTarget;
+  const body = Object.fromEntries(new FormData(form));
   const site = rakutenSite();
   const button = event.submitter;
   button.disabled = true;
@@ -1107,7 +1171,11 @@ byId("rakutenChannel").addEventListener("submit", async (event) => {
   status.textContent = "Reading Rakuten partnership statuses…";
   try {
     await admin(rakutenEndpoint(site), {action: "sync", ...body});
-    if (site === rakutenSite()) await loadRakutenWorkspace();
+    if (site === rakutenSite()) {
+      if (form.elements.token.value === body.token) form.elements.token.value = "";
+      status.textContent = "Rakuten partnership statuses updated.";
+      await loadRakutenWorkspace();
+    }
   } catch (error) {
     if (site === rakutenSite()) status.textContent = error.message;
   } finally { button.disabled = false; }
@@ -1675,6 +1743,7 @@ async function selectProductPageRows(site) {
   byId("customProductPages").hidden = !customPageStore;
   const rows = byId("productPageRows");
   rows.replaceChildren();
+  byId("productPageDraftRows").replaceChildren();
   if (!customPageStore) return;
   const pages = await admin(`product-pages?site=${encodeURIComponent(site.site_id)}`);
   if (request !== productPageLoad) return;
@@ -1682,6 +1751,7 @@ async function selectProductPageRows(site) {
   const drafts = (productPageDrafts.get(site.site_id) || []).filter(url => url && !saved.includes(url));
   for (const page of pages) addProductPageRow(site.origin + page.path, page);
   for (const url of drafts.length ? drafts : saved.length ? [] : [""]) addProductPageRow(url);
+  attachProductPreviews(site.site_id);
 }
 
 function addProductPageRow(value = "", initialPage = null) {
@@ -1715,7 +1785,8 @@ function addProductPageRow(value = "", initialPage = null) {
   verify.type = "button";
   const remove = document.createElement("button");
   remove.type = "button";
-  remove.textContent = "Remove page";
+  remove.textContent = "Remove product";
+  remove.className = "connected-product-remove";
   const link = document.createElement("a");
   link.textContent = "Open product page ↗";
   link.target = "_blank";
@@ -1724,19 +1795,31 @@ function addProductPageRow(value = "", initialPage = null) {
   const actions = document.createElement("div");
   actions.className = "product-page-actions";
   actions.append(verify, remove, link);
-  row.append(label, status, actions);
-  rows.append(row);
+  const line = document.createElement("div");
+  line.className = "product-page-input-line";
+  line.append(label, actions);
+  const preview = document.createElement("div");
+  preview.className = "product-page-preview";
+  preview.hidden = true;
+  row.append(line, status, preview);
+  const drafts = byId("productPageDraftRows");
+  (initialPage ? rows : drafts).append(row);
   let page = initialPage;
   let pollGeneration = 0;
   const active = () => row.isConnected && customPageStore?.site_id === store.site_id;
   function saveDrafts() {
-    productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")].map(field => field.value));
+    productPageDrafts.set(store.site_id, [...drafts.querySelectorAll("input:not([readonly])")].map(field => field.value));
   }
   function reflect() {
     remove.hidden = !page;
     verify.textContent = page ? "Retry verification" : "Add and verify";
     verify.hidden = page?.status === "verified";
     input.readOnly = Boolean(page);
+    if (page) {
+      row.dataset.productPath = page.path;
+      row.dataset.productId = page.result?.product_id || "";
+      row.dataset.productSearch ??= page.path.toLowerCase();
+    }
     if (!page) showStatus("");
     else if (page.status === "verified") {
       showStatus("Verified");
@@ -1818,6 +1901,10 @@ function addProductPageRow(value = "", initialPage = null) {
       page = {...started, status: "pending"};
       input.value = store.origin + started.path;
       reflect();
+      rows.prepend(row);
+      productListPage = 0;
+      byId("connectedProductSearch").value = "";
+      renderProductListPage();
       saveDrafts();
       link.href = started.url;
       link.hidden = false;
@@ -1830,13 +1917,14 @@ function addProductPageRow(value = "", initialPage = null) {
     } finally { verify.disabled = remove.disabled = false; }
   });
   remove.addEventListener("click", async () => {
-    if (!page) return;
+    if (!page || !window.confirm("Remove this product page from BuyGet?")) return;
     remove.disabled = verify.disabled = true;
     try {
       await admin(endpoint, {action: "remove", path: page.path});
       ++pollGeneration;
       if (!active()) return;
       row.remove();
+      renderProductListPage();
       saveDrafts();
       await loadConnectedProducts();
     } catch (error) { showStatus(error.message); }
@@ -1853,7 +1941,7 @@ function addProductPageRow(value = "", initialPage = null) {
 byId("addProductPage").addEventListener("click", () => addProductPageRow()?.focus());
 byId("addFirstProduct").addEventListener("click", () => {
   showView("products");
-  const input = [...byId("productPageRows").querySelectorAll("input")].find(field => !field.readOnly) || addProductPageRow();
+  const input = [...byId("productPageDraftRows").querySelectorAll("input")].find(field => !field.readOnly) || addProductPageRow();
   byId("customProductPages").scrollIntoView({block: "center"});
   input?.focus({preventScroll: true});
 });
@@ -2287,70 +2375,41 @@ byId("addShopifyStore").addEventListener("click", (event) => {
 });
 updateRegistrationGuide();
 const layoutChoices = [...layoutDemo.querySelectorAll("[data-layout-demo]")];
-const layoutSamples = [
-  ["flowers", "1800Flowers.com", "Giftcards.com", "50.00 USD"],
-  ["spirits", "GABA Black 2x 50cl (500ml)", "Sentia Spirits UK", "59.60 GBP"],
-  ["shelf", "Bullnose MDF Radiator Shelf", "Skirting World", "14.59 GBP"],
-  ["wall", "324 MDF Wall Panel Moulding", "Walls Panels World", "9.79 GBP"],
-];
-const layoutModes = {
-  carousel: ["Complete your hoodie gift", 4, true],
-  comparison: ["Compare partner offers", 2, true],
-  bundle: ["Complete the set", 4, false],
-  strip: ["Style it with", 2, false],
-};
-let layoutPage = 0;
-const layoutSaved = new Set();
-function renderLayoutDemo() {
-  const [title, size, paged] = layoutModes[layoutDemo.dataset.layout];
-  const occasion = byId("layoutDemoOccasion").value;
-  const samples = occasion === "home" ? layoutSamples.slice(2)
-    : occasion === "gift" ? layoutSamples.slice(0, 2) : layoutSamples;
-  const pageCount = paged ? Math.ceil(samples.length / size) : 1;
-  byId("landingLayoutTitle").textContent = title;
-  byId("landingLayoutOffers").replaceChildren(...samples.slice(layoutPage * size, (layoutPage + 1) * size).map(([photo, name, retailer, price]) => {
-    const card = document.createElement("li");
-    const picture = document.createElement("span");
-    picture.className = "layout-demo-photo";
-    picture.dataset.photo = photo;
-    picture.setAttribute("aria-hidden", "true");
-    const details = document.createElement("div");
-    for (const [tag, value] of [["strong", name], ["small", retailer], ["span", price]]) {
-      const item = document.createElement(tag);
-      item.textContent = value;
-      details.append(item);
-    }
-    const save = document.createElement("button");
-    save.type = "button";
-    save.className = "layout-demo-save";
-    save.textContent = layoutSaved.has(name) ? "Remove from collection" : "Save to collection";
-    save.addEventListener("click", () => {
-      if (layoutSaved.has(name)) layoutSaved.delete(name);
-      else layoutSaved.add(name);
-      renderLayoutDemo();
-      byId("landingLayoutOffers").querySelector(`[data-photo="${photo}"] + div button`)?.focus();
-    });
-    details.append(save);
-    card.append(picture, details);
-    return card;
-  }));
-  byId("landingLayoutPages").hidden = !paged;
-  byId("landingLayoutStatus").textContent = `Page ${layoutPage + 1} of ${pageCount}`;
-  byId("landingLayoutPrevious").disabled = layoutPage === 0;
-  byId("landingLayoutNext").disabled = layoutPage + 1 >= pageCount;
-  byId("landingLayoutSaved").replaceChildren(...[...(layoutSaved.size ? layoutSaved : ["No items saved yet."])].map(name => {
-    const item = document.createElement("li");
-    item.textContent = name;
-    return item;
-  }));
+const publicLanding = document.body.classList.contains("public-landing");
+let landingWidgetRequested = false;
+function loadLandingWidget() {
+  if (!publicLanding || landingWidgetRequested) return;
+  landingWidgetRequested = true;
+  const script = document.createElement("script");
+  script.src = new URL("sdk.js", appRoot);
+  script.dataset.site = "local-demo";
+  script.dataset.landingDemo = "true";
+  script.dataset.previewLayout = layoutDemo.dataset.layout;
+  script.addEventListener("load", () => window.BuyGet?.setDemoLayout(layoutDemo.dataset.layout));
+  script.addEventListener("error", () => {
+    landingWidgetRequested = false;
+    byId("landingOfferMount").textContent = "Partner offers could not load. Choose a layout to try again.";
+    script.remove();
+  });
+  document.head.append(script);
 }
+if (publicLanding && "IntersectionObserver" in window) {
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    observer.disconnect();
+    loadLandingWidget();
+  }, {rootMargin: "160px"});
+  observer.observe(layoutDemo);
+} else if (publicLanding) loadLandingWidget();
 for (const button of layoutChoices) button.addEventListener("click", () => {
   layoutDemo.dataset.layout = button.dataset.layoutDemo;
-  layoutPage = 0;
   for (const choice of layoutChoices) choice.setAttribute("aria-pressed", String(choice === button));
-  renderLayoutDemo();
+  if (window.BuyGet?.setDemoLayout) window.BuyGet.setDemoLayout(layoutDemo.dataset.layout);
+  else loadLandingWidget();
 });
-byId("layoutDemoOccasion").addEventListener("change", () => { layoutPage = 0; renderLayoutDemo(); });
-byId("landingLayoutPrevious").addEventListener("click", () => { layoutPage -= 1; renderLayoutDemo(); });
-byId("landingLayoutNext").addEventListener("click", () => { layoutPage += 1; renderLayoutDemo(); });
-renderLayoutDemo();
+for (const link of document.querySelectorAll("[data-scroll-registration]")) link.addEventListener("click", (event) => {
+  event.preventDefault();
+  byId("registration").scrollIntoView({block: "start",
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  byId("registerForm").elements.namedItem("origin").focus({preventScroll: true});
+});

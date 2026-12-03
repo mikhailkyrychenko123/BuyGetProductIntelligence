@@ -4,7 +4,8 @@
   if (!script?.dataset.site || window.BuyGet) return;
   const base = new URL(".", script.src).href.replace(/\/$/, "");
   const site = script.dataset.site;
-  const storageKey = `buyget:${site}`;
+  const landingDemo = site === "local-demo" && script.dataset.landingDemo === "true";
+  const storageKey = `buyget:${site}${landingDemo ? ":landing" : ""}`;
   const cartEventsEndpoint = script.dataset.buygetCartEvents;
   const productActions = new Set(["image_opened", "video_played", "variant_selected", "description_opened",
     "specifications_opened", "reviews_opened", "wishlist_added", "wishlist_removed", "share_clicked"]);
@@ -34,9 +35,12 @@
   let higherDepth = 0;
   const engagementTimer = 15000;
   let cartRequest;
+  let demoResult;
+  let demoLayout = script.dataset.previewLayout;
 
   async function api(path, params = {}, options = {}) {
     const query = new URLSearchParams({site});
+    if (landingDemo && path === "offers") query.set("display", "landing");
     for (const [name, values] of Object.entries(params)) {
       for (const value of Array.isArray(values) ? values : [values]) query.append(name, value);
     }
@@ -179,7 +183,7 @@
     const width = Math.min(368, innerWidth * .38);
     const cartEdge = document.querySelector("form.cart, [data-buyget-purchase-controls]")?.getBoundingClientRect().right
       ?? mount?.getBoundingClientRect().right ?? innerWidth;
-    if (collectionPanel && collection.size && settings.saved_panel !== "manual" &&
+    if (!landingDemo && collectionPanel && collection.size && settings.saved_panel !== "manual" &&
         innerWidth >= 1200 && cartEdge < innerWidth - width && !script.dataset.buygetCheckout) {
       try {
         if (!localStorage.getItem(storageKey + ":drawer-seen")) openCollectionPanel();
@@ -476,6 +480,7 @@
       send(saved ? "collection_item_removed" : "collection_item_saved", {offer_id: offer.id, placement: "carousel"});
       label();
       collectionChanged();
+      if (landingDemo && !saved && collectionPanel) openCollectionPanel(event);
     });
     function update() {
       row.dataset.offer = offer.id;
@@ -640,6 +645,7 @@
   }
 
   function render(result) {
+    if (landingDemo) demoResult = result;
     mount.replaceChildren();
     renderListeners.abort();
     renderListeners = new AbortController();
@@ -804,7 +810,7 @@
       url: ownUrl(value.url) || ownUrl(location.pathname), checkoutUrl: ownUrl(value.checkoutUrl), image: safeImage(value.image)} : null;
     shown = new Set();
     let widgetEnabled = true;
-    if (product && mount) {
+    if (product && mount && !landingDemo) {
       product.analytics = false;
       try {
         const flags = await api("product", {}, {method: "POST", headers: {"Content-Type": "application/json"},
@@ -865,11 +871,12 @@
   const ready = api("config", {page: location.pathname}).then(async (config) => {
     const defaultColumns = config.platform === "shopify" ? 2 : 4;
     settings = {...config, offer_columns: [1, 2, 3, 4].includes(config.offer_columns) ? config.offer_columns : defaultColumns};
-    if (["carousel", "comparison", "bundle"].includes(script.dataset.previewLayout)) {
-      settings = {...settings, layout: script.dataset.previewLayout};
+    if (["carousel", "comparison", "bundle", "strip"].includes(demoLayout)) {
+      settings = {...settings, layout: demoLayout};
     }
+    if (landingDemo) settings = {...settings, saved_panel: "auto", offer_columns: 4};
 
-    try { mount = document.querySelector(settings.mount); } catch { /* Invalid storefront selector. */ }
+    try { mount = document.querySelector(landingDemo ? "#landingOfferMount" : settings.mount); } catch { /* Invalid storefront selector. */ }
     if (mount && settings.platform === "woocommerce") {
       const cart = mount.closest(".summary")?.querySelector("form.cart");
       if (cart && !cart.contains(mount) && (mount.compareDocumentPosition(cart) & Node.DOCUMENT_POSITION_FOLLOWING)) {
@@ -904,6 +911,13 @@
     await setProduct(detected);
   }).catch(() => {});
   window.BuyGet = {
+    ...(landingDemo && {setDemoLayout(layout) {
+      if (!["carousel", "comparison", "bundle", "strip"].includes(layout)) return;
+      demoLayout = layout;
+      if (!settings) return;
+      settings.layout = layout;
+      if (demoResult && mount) render(demoResult);
+    }}),
     setConsent,
     setProduct: (value) => ready.then(() => {
       if (!settings || settings.page_allowed === false) return;
