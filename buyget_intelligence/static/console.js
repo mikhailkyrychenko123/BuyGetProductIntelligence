@@ -14,6 +14,8 @@ let catalogPartner;
 let catalogPage = 1;
 let catalogRequest = 0;
 function showView(view) {
+  const checkHome = byId(view === "products" && customPageStore ? "productConnectionCheck" : "connectionCheckHome");
+  checkHome.after(byId("connectionPanel"));
   for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== view;
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
@@ -308,6 +310,7 @@ async function select() {
   byId("ruleKeywords").value = "";
   byId("installHelp").textContent = "";
   byId("connectionPanel").hidden = !site;
+  selectProductPageRows(site).catch(showError);
   byId("connectionPath").value = site?.site_id === "local-demo" ? new URL("demo", appRoot).pathname : "";
   byId("connectionResult").textContent = "";
   delete byId("connectionResult").dataset.state;
@@ -343,9 +346,21 @@ async function select() {
     byId("snippet").value = site.platform === "woocommerce"
       ? `BuyGet server URL: ${appRoot.href.replace(/\/$/, "")}\nSite ID: ${site.site_id}`
       : `<div data-buyget-product-id="PRODUCT_ID" data-buyget-product-title="PRODUCT_TITLE"\n     data-buyget-product-image="IMAGE_URL" data-buyget-product-price="PRICE" data-buyget-product-currency="CURRENCY"\n     data-buyget-checkout-url="/checkout"></div>\n${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}" defer></script>`;
+    if (site.platform === "shopify") {
+      byId("snippet").value = `{% if product != blank %}
+<div data-buyget-product-id="{{ product.id }}"
+     data-buyget-product-title="{{ product.title | escape }}"
+     data-buyget-product-url="{{ product.url | escape }}"
+     data-buyget-product-price="{{ product.selected_or_first_available_variant.price | divided_by: 100.0 }}"
+     data-buyget-product-currency="{{ cart.currency.iso_code | default: shop.currency | escape }}"
+     {% if product.featured_image %}data-buyget-product-image="{{ product.featured_image | image_url: width: 720 | escape }}"{% endif %}></div>
+${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}" defer></script>
+{% endif %}`;
+    }
     byId("installHelp").textContent = site.platform === "woocommerce"
       ? `In WordPress → Settings → BuyGet Intelligence, enter ${appRoot.href} and store ID ${site.site_id}.`
-      : `Use the store’s current product ID, title, image URL, and checkout path. The widget container must match ${site.mount}.`;
+      : site.platform === "shopify" ? "Add the code once per product template. Shopify fills in the current product data automatically."
+      : `BuyGet displays offers inside ${site.mount}. Place that container exactly where the block should appear and use the current product’s values on every page.`;
     if (profile?.role === "merchant") await loadMerchantCatalogs(site.site_id);
   }
   byId("defaultRuleFields").hidden = !field("default_rule_enabled").checked;
@@ -585,7 +600,7 @@ function renderStorefrontPreview() {
   const scenario = field("scenarios_enabled").checked;
   const saved = field("saved_panel").value;
   const mobile = preview.dataset.device === "mobile";
-  const labels = {carousel: "Carousel · 4 per slide", comparison: "Compact comparison",
+  const labels = {carousel: "Carousel · 4 per slide", comparison: "Compact comparison · 2 per page",
     bundle: "Complete the set", strip: "Style it with · 2 picks"};
   preview.dataset.layout = layout;
   byId("previewOfferLabel").textContent = labels[layout] || labels.carousel;
@@ -758,7 +773,12 @@ async function loadConnectedProducts() {
   const endpoint = `connected-products?site=${encodeURIComponent(site)}`;
   const rows = await admin(endpoint);
   if (productListRequest !== request) return;
-  if (!rows.length) { output.textContent = "Open a product page on the connected store to discover it."; return; }
+  if (!rows.length) {
+    output.textContent = customPageStore
+      ? "Save a product page above and open it to discover the product."
+      : "Open a product page on the connected store to discover it.";
+    return;
+  }
   output.replaceChildren(...rows.map((product) => {
     const card = document.createElement("form");
     card.className = "connected-product";
@@ -1267,7 +1287,7 @@ async function loadPortfolio() {
     });
     const state = stageFor(store);
     const value = document.createElement("p");
-    value.textContent = `${store.origin} · ${{custom: "Custom website", woocommerce: "WooCommerce", auto: "Automatic detection"}[store.platform] || store.platform} · ${store.market || "Market unknown"}`;
+    value.textContent = `${store.origin} · ${{custom: "Custom website", shopify: "Shopify", woocommerce: "WooCommerce", auto: "Automatic detection"}[store.platform] || store.platform} · ${store.market || "Market unknown"}`;
     const badge = document.createElement("span");
     badge.className = "store-mode";
     badge.dataset.state = {Live: "live", Paused: "paused"}[state] || "preview";
@@ -1569,12 +1589,149 @@ byId("copySnippet").addEventListener("click", async () => {
     byId("message").textContent = `${byId("snippetLabel").textContent} copied.`;
   } catch { byId("snippet").select(); }
 });
+const productPageDrafts = new Map();
+let customPageStore;
+async function selectProductPageRows(site) {
+  const custom = site && site.site_id !== "local-demo" && ["custom", "shopify", "woocommerce"].includes(site.platform);
+  byId("customInstallSteps").hidden = !site || ["woocommerce", "shopify"].includes(site.platform);
+  byId("shopifyInstall").hidden = site?.platform !== "shopify";
+  const guide = byId("shopifyGuideLink");
+  guide.hidden = site?.platform !== "shopify";
+  guide.href = new URL("#shopify-guide", appRoot);
+  byId("customProductPages").hidden = !custom;
+  const rows = byId("productPageRows");
+  rows.replaceChildren();
+  customPageStore = custom ? site : null;
+  const inProducts = document.querySelector('[data-view="products"][aria-current="page"]');
+  byId(custom && inProducts ? "productConnectionCheck" : "connectionCheckHome").after(byId("connectionPanel"));
+  if (!custom) return;
+  const pages = await admin(`product-pages?site=${encodeURIComponent(site.site_id)}`);
+  if (customPageStore !== site) return;
+  const saved = pages.map(path => site.origin + path);
+  const drafts = (productPageDrafts.get(site.site_id) || []).filter(url => url && !saved.includes(url));
+  for (const url of saved) addProductPageRow(url, true);
+  for (const url of drafts.length ? drafts : saved.length ? [] : [""]) addProductPageRow(url);
+}
+function addProductPageRow(value = "", saved = false) {
+  const store = customPageStore;
+  if (!store) return;
+  const rows = byId("productPageRows");
+  const row = document.createElement("div");
+  const label = document.createElement("label");
+  label.textContent = "Product page URL";
+  const input = document.createElement("input");
+  input.placeholder = store.origin + "/product/example/";
+  input.value = value;
+  input.readOnly = saved;
+  label.append(input);
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  const live = document.createElement("button");
+  live.type = "button";
+  live.textContent = "Run live check";
+  live.hidden = true;
+  const save = document.createElement("button");
+  save.type = "button";
+  save.textContent = saved ? "Remove page" : "Save page";
+  function validatedURL(raw) {
+    if (!/^https?:\/\//i.test(raw) && !raw.startsWith("/")) throw new Error();
+    const url = new URL(raw, store.origin);
+    if (url.origin !== store.origin || url.username || url.password) throw new Error();
+    return url;
+  }
+  save.addEventListener("click", async () => {
+    let url;
+    try { url = validatedURL(input.value.trim()); }
+    catch { status.textContent = "Enter a product page URL on " + store.origin + "."; return; }
+    clearTimeout(timer);
+    request?.abort();
+    save.disabled = true;
+    try {
+      await admin(`product-pages?site=${encodeURIComponent(store.site_id)}`, {
+        action: saved ? "remove" : "add", path: url.pathname,
+      });
+      if (customPageStore !== store) return;
+      productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")]
+        .filter(field => field !== input).map(field => field.value));
+      await selectProductPageRows(store);
+      await loadConnectedProducts();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  row.append(label, status, save, live);
+  rows.append(row);
+  let timer;
+  let request;
+  function schedule() {
+    clearTimeout(timer);
+    request?.abort();
+    live.hidden = true;
+    status.textContent = "";
+    productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")].map((field) => field.value));
+    const raw = input.value.trim();
+    if (!raw) return;
+    timer = setTimeout(async () => {
+      if (!row.isConnected) return;
+      let url;
+      try {
+        url = validatedURL(raw);
+      } catch {
+        status.textContent = "Enter a product page URL on " + store.origin + ".";
+        return;
+      }
+      request = new AbortController();
+      const signal = request.signal;
+      status.textContent = "Checking page code…";
+      try {
+        const response = await fetch(url, {credentials: "omit", redirect: "error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])});
+        if (!response.ok) throw new Error();
+        const markup = document.createElement("template");
+        markup.innerHTML = await response.text();
+        if (signal.aborted || !row.isConnected) return;
+        const sdk = [...markup.content.querySelectorAll("script[src][data-site]")].some((script) => {
+          try { return new URL(script.getAttribute("src"), url).href === new URL("sdk.js", appRoot).href && script.dataset.site === store.site_id; }
+          catch { return false; }
+        });
+        const mount = markup.content.querySelector(store.mount);
+        const product = markup.content.querySelector('[data-buyget-product-id]');
+        const id = product?.dataset.buygetProductId.trim();
+        status.textContent = [
+          sdk ? "" : "BuyGet script or store ID missing",
+          mount ? "" : "Widget container missing",
+          id && id !== "PRODUCT_ID" ? "" : "Product ID missing or still a placeholder",
+        ].filter(Boolean).join(" · ") || "Page code found. Run the live check to verify it and connect the product.";
+      } catch {
+        if (signal.aborted || !row.isConnected) return;
+        status.textContent = "BuyGet could not read the page directly. Run a live check to verify the installation.";
+      }
+      live.hidden = !saved;
+    }, 500);
+  }
+  input.addEventListener("input", schedule);
+  live.addEventListener("click", () => {
+    byId("connectionPanel").hidden = false;
+    byId("connectionPath").value = input.value;
+    byId("makeConnection").click();
+    byId("connectionPanel").scrollIntoView({block: "center"});
+  });
+  if (value) schedule();
+  return input;
+}
+byId("addProductPage").addEventListener("click", () => addProductPageRow()?.focus());
 byId("makeConnection").addEventListener("click", async () => {
   const site = byId("sites").value;
   const result = byId("connectionResult");
   const start = byId("makeConnection");
   start.disabled = true;
   clearInterval(checkTimer);
+  byId("testConnectionLink").hidden = true;
+  byId("ruleFromConnection").hidden = true;
+  delete result.dataset.state;
+  result.textContent = "Preparing the live check…";
   try {
     const store = sites.find((record) => record.site_id === site);
     const raw = byId("connectionPath").value.trim();
@@ -1594,7 +1751,7 @@ byId("makeConnection").addEventListener("click", async () => {
     link.hidden = false;
     delete result.dataset.state;
     byId("ruleFromConnection").hidden = true;
-    result.textContent = "Open the test link, then check the result. The link expires in 10 minutes.";
+    result.textContent = "Open the product page above. The result updates here automatically. The link expires in 10 minutes.";
   } catch (error) { result.textContent = error.message; }
   finally { start.disabled = false; }
 });
@@ -1615,6 +1772,10 @@ async function checkConnection(showUnstarted = true) {
       result.dataset.state = response.mount_found && response.product_detected ? "passed" : "needs-attention";
       checkedProduct = response.product_id || "";
       byId("ruleFromConnection").hidden = !checkedProduct;
+      if (response.mount_found && response.product_detected &&
+          document.querySelector('[data-view="products"][aria-current="page"]')) {
+        loadConnectedProducts().catch(showError);
+      }
     } else {
       if (response.status !== "pending") clearInterval(checkTimer);
       if (response.status === "unstarted" && !showUnstarted) return;
@@ -1952,3 +2113,59 @@ byId("landingPrevious").addEventListener("click", () => showLandingSlide(landing
 byId("landingNext").addEventListener("click", () => showLandingSlide(landingIndex + 1));
 for (const dot of landingDots) dot.addEventListener("click", () => showLandingSlide(Number(dot.dataset.landingIndex)));
 if (!document.body.classList.contains("public-landing") || byId("adminToken").value) load().catch(() => {});
+const layoutDemo = byId("landingLayoutDemo");
+const registrationPlatform = byId("registerForm").elements.namedItem("platform");
+function updateRegistrationGuide() {
+  byId("registrationShopifyHelp").hidden = registrationPlatform.value !== "shopify";
+}
+registrationPlatform.addEventListener("change", updateRegistrationGuide);
+updateRegistrationGuide();
+const layoutChoices = [...layoutDemo.querySelectorAll("[data-layout-demo]")];
+const layoutSamples = [
+  ["🎁", "1800Flowers.com", "Giftcards.com", "50.00 USD"],
+  ["🍹", "GABA Black", "Sentia Spirits UK", "59.60 GBP"],
+  ["🪵", "Bullnose radiator shelf", "Skirting World", "14.59 GBP"],
+  ["🏠", "Wall panel moulding", "Walls Panels World", "9.79 GBP"],
+  ["💎", "Pearl stud earrings", "C.W. Sellors", "395.00 GBP"],
+  ["⌚", "Diamond dial watch", "W. Hamond", "11,000.00 GBP"],
+];
+const layoutModes = {
+  carousel: ["Explore partner picks", 4, true],
+  comparison: ["Compare partner offers", 2, true],
+  bundle: ["Complete the set", 4, false],
+  strip: ["Style it with", 2, false],
+};
+let layoutPage = 0;
+function renderLayoutDemo() {
+  const [title, size, paged] = layoutModes[layoutDemo.dataset.layout];
+  const pageCount = paged ? Math.ceil(layoutSamples.length / size) : 1;
+  byId("landingLayoutTitle").textContent = title;
+  byId("landingLayoutOffers").replaceChildren(...layoutSamples.slice(layoutPage * size, (layoutPage + 1) * size).map(([icon, name, retailer, price]) => {
+    const card = document.createElement("li");
+    const picture = document.createElement("span");
+    picture.className = "layout-demo-icon";
+    picture.setAttribute("aria-hidden", "true");
+    picture.textContent = icon;
+    const details = document.createElement("div");
+    for (const [tag, value] of [["strong", name], ["small", retailer], ["span", price]]) {
+      const item = document.createElement(tag);
+      item.textContent = value;
+      details.append(item);
+    }
+    card.append(picture, details);
+    return card;
+  }));
+  byId("landingLayoutPages").hidden = !paged;
+  byId("landingLayoutStatus").textContent = `Page ${layoutPage + 1} of ${pageCount}`;
+  byId("landingLayoutPrevious").disabled = layoutPage === 0;
+  byId("landingLayoutNext").disabled = layoutPage + 1 >= pageCount;
+}
+for (const button of layoutChoices) button.addEventListener("click", () => {
+  layoutDemo.dataset.layout = button.dataset.layoutDemo;
+  layoutPage = 0;
+  for (const choice of layoutChoices) choice.setAttribute("aria-pressed", String(choice === button));
+  renderLayoutDemo();
+});
+byId("landingLayoutPrevious").addEventListener("click", () => { layoutPage -= 1; renderLayoutDemo(); });
+byId("landingLayoutNext").addEventListener("click", () => { layoutPage += 1; renderLayoutDemo(); });
+renderLayoutDemo();

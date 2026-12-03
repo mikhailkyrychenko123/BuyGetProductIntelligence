@@ -98,6 +98,10 @@ def initialize(base, demo_affiliates=True):
                 starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, restrictions TEXT NOT NULL,
                 source_url TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS storefront_product_pages (
+                site_id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(site_id,path),
+                FOREIGN KEY(site_id) REFERENCES sites(site_id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS connection_checks (
                 site_id TEXT PRIMARY KEY, challenge_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
                 checked_at INTEGER, result TEXT
@@ -143,7 +147,7 @@ def clean_settings(body, extra_scenarios=()):
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.path or parsed.query or parsed.fragment:
         raise ValueError("Enter an origin without a trailing slash, path or parameters")
     platform = body.get("platform", "auto")
-    if platform not in ("auto", "woocommerce", "custom"):
+    if platform not in ("auto", "woocommerce", "custom", "shopify"):
         raise ValueError("Unknown platform")
     layout = body.get("layout", "carousel")
     if layout not in ("carousel", "comparison", "bundle", "strip"):
@@ -640,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == "GET" and path.path in (
                 "/landing-screen-01.png", "/landing-screen-02.png", "/landing-screen-03.png",
-                "/landing-screen-04.png", "/landing-screen-05.png", "/landing-screen-06.png",
+                "/landing-screen-04.png", "/landing-screen-05.png", "/landing-screen-06.png", "/landing-shopify.png",
             ):
                 file = ROOT / "static" / path.path[1:]
                 return self.respond(200, file.read_bytes(), "image/png", cache="public, max-age=3600")
@@ -736,9 +740,20 @@ class Handler(BaseHTTPRequestHandler):
                     flags = db.execute("SELECT widget,analytics FROM connected_products WHERE site_id=? AND product_id=?",
                                        (site_id, product)).fetchone()
                 return self.respond(200, dict(flags), origin=cors)
+            if path.path in ("/v1/config", "/v1/offers") and self.command == "GET":
+                page_allowed = True
+                if site_id != "local-demo" and settings.get("platform") in ("custom", "shopify", "woocommerce"):
+                    page = query.get("page", [""])[0].rstrip("/") or "/"
+                    with closing(connect()) as db:
+                        page_allowed = bool(db.execute(
+                            "SELECT 1 FROM storefront_product_pages WHERE site_id=? AND path=?", (site_id, page)
+                        ).fetchone())
+                if path.path == "/v1/offers" and not page_allowed:
+                    return self.respond(200, {"offers": [], "scenarios": []}, origin=cors)
             if self.command == "GET" and path.path == "/v1/config":
                 return self.respond(200, {**{key: settings[key] for key in ("platform", "mount")},
                                           "layout": settings.get("layout", "carousel"),
+                                          "page_allowed": page_allowed,
                                           "scenarios_enabled": settings.get("scenarios_enabled", True),
                                           "saved_panel": settings.get("saved_panel", "auto"),
                                           "analytics_enabled": settings.get("analytics_enabled", True),
@@ -836,7 +851,7 @@ class Handler(BaseHTTPRequestHandler):
         site = "store-" + secrets.token_hex(10)
         token = secrets.token_urlsafe(32)
         platform = body.get("platform", "custom")
-        if platform not in ("custom", "woocommerce"):
+        if platform not in ("custom", "woocommerce", "shopify"):
             raise ValueError("Choose Custom or WooCommerce.")
         with closing(connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -917,7 +932,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("The shared storefront demo is required by BuyGet.")
                     if body.get("confirmation") != site:
                         raise ValueError("Enter the exact store ID to confirm deletion.")
-                    for table in ("events", "purchases", "merchant_access", "self_service_stores", "connection_checks",
+                    for table in ("events", "purchases", "merchant_access", "self_service_stores", "connection_checks", "storefront_product_pages",
                                   "connected_products", "rakuten_workspaces", "rakuten_report_rows", "sites"):
                         db.execute(f"DELETE FROM {table} WHERE site_id=?", (site,))
                     db.execute("DELETE FROM network_profiles WHERE site=?", (site,))
@@ -1121,8 +1136,17 @@ class Handler(BaseHTTPRequestHandler):
                         })
                     db.commit()
                     return self.respond(200 if changed else 404, {"updated": bool(changed)})
-                rows = db.execute("""SELECT * FROM connected_products WHERE site_id=?
-                    ORDER BY seen DESC, product_id LIMIT 100""", (target,)).fetchall()
+                store = db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()
+                config = json.loads(store["settings"]) if store else {}
+                if target != "local-demo" and config.get("platform") in ("custom", "shopify", "woocommerce"):
+                    rows = db.execute("""SELECT products.* FROM connected_products AS products
+                        JOIN storefront_product_pages AS pages ON pages.site_id=products.site_id
+                          AND rtrim(products.url, '/')=rtrim(? || pages.path, '/')
+                        WHERE products.site_id=? ORDER BY products.seen DESC, products.product_id LIMIT 100""",
+                        (config["origin"], target)).fetchall()
+                else:
+                    rows = db.execute("""SELECT * FROM connected_products WHERE site_id=?
+                        ORDER BY seen DESC, product_id LIMIT 100""", (target,)).fetchall()
                 return self.respond(200, [dict(row) for row in rows])
             if path == "/admin/rakuten-report" and self.command in ("GET", "POST"):
                 target = scope or site
@@ -1290,6 +1314,30 @@ class Handler(BaseHTTPRequestHandler):
                     DO UPDATE SET token_hash=excluded.token_hash""", (site_id, hashlib.sha256(token.encode()).hexdigest()))
                 db.commit()
                 return self.respond(200, {"merchant_key": token})
+            if path == "/admin/product-pages" and self.command in ("GET", "POST"):
+                target = scope or site
+                row = db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()
+                if not row or json.loads(row["settings"]).get("platform") not in ("custom", "shopify", "woocommerce"):
+                    return self.respond(404, {"error": "Product pages are unavailable for this store"})
+                if self.command == "POST":
+                    if self.headers.get("Origin") != self.server.base:
+                        return self.respond(403, {"error": "Open the BuyGet console to make changes."})
+                    body = self.read_json()
+                    page = body.get("path")
+                    action = body.get("action")
+                    if (not isinstance(page, str) or not page.startswith("/") or page.startswith("//")
+                            or len(page) > 1000 or re.search(r"[\x00-\x20\x7f?#\\]", page)):
+                        raise ValueError("Invalid product page path")
+                    page = page.rstrip("/") or "/"
+                    if action == "add":
+                        db.execute("INSERT OR IGNORE INTO storefront_product_pages VALUES (?,?)", (target, page))
+                    elif action == "remove":
+                        db.execute("DELETE FROM storefront_product_pages WHERE site_id=? AND path=?", (target, page))
+                    else:
+                        raise ValueError("Invalid product page action")
+                    db.commit()
+                return self.respond(200, [row[0] for row in db.execute(
+                    "SELECT path FROM storefront_product_pages WHERE site_id=? ORDER BY path", (target,))])
             if path == "/admin/connection" and self.command in ("GET", "POST"):
                 target_site = scope or site
                 record = db.execute("SELECT settings FROM sites WHERE site_id=?", (target_site,)).fetchone()

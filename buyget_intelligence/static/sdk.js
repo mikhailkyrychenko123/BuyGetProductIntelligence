@@ -588,14 +588,14 @@
 
   let renderListeners = new AbortController();
 
-  function carousel(items) {
+  function carousel(items, comparison = false) {
     const section = element("div");
     section.className = "buyget-carousel";
     section.setAttribute("role", "region");
     section.setAttribute("aria-label", "Partner offers");
     const list = element("ul");
-    list.className = "buyget-offer-grid";
-    const offersPerPage = 4;
+    list.className = comparison ? "buyget-offer-grid buyget-comparison" : "buyget-offer-grid";
+    const offersPerPage = comparison ? 2 : 4;
     let page = 0;
     const pages = Math.ceil(items.length / offersPerPage);
     const previous = element("button", "‹");
@@ -605,12 +605,13 @@
     previous.setAttribute("aria-label", "Previous offers");
     next.setAttribute("aria-label", "Next offers");
     const status = element("span");
-    status.className = "buyget-carousel-status";
+    status.className = comparison ? "buyget-comparison-status" : "buyget-carousel-status";
     status.setAttribute("role", "status");
     function show() {
       const start = page * offersPerPage;
       list.replaceChildren(...items.slice(start, start + offersPerPage));
-      status.textContent = `Offers ${start + 1} to ${Math.min(start + offersPerPage, items.length)} of ${items.length}`;
+      status.textContent = comparison ? `Page ${page + 1} of ${pages}`
+        : `Offers ${start + 1} to ${Math.min(start + offersPerPage, items.length)} of ${items.length}`;
       previous.disabled = page === 0;
       next.disabled = page + 1 >= pages;
       trackVisible();
@@ -623,7 +624,12 @@
     }
     previous.addEventListener("click", () => goTo(page - 1));
     next.addEventListener("click", () => goTo(page + 1));
-    if (pages > 1) {
+    if (pages > 1 && comparison) {
+      const controls = element("div");
+      controls.className = "buyget-comparison-pagination";
+      controls.append(previous, status, next);
+      section.append(list, controls);
+    } else if (pages > 1) {
       section.classList.add("buyget-carousel-paged");
       section.append(previous, list, next, status);
     } else {
@@ -678,7 +684,7 @@
         const spinner = offerLoading("Updating the selection…");
         actions.after(spinner);
         try {
-          const updated = await api("offers", {product: product.id, scenario});
+          const updated = await api("offers", {page: location.pathname, product: product.id, scenario});
           if (current !== generation || pending !== scenarioRequest) return;
           activeScenario = updated.scenario || "";
           if (activeScenario) send("scenario_selected");
@@ -714,11 +720,14 @@
     if (collectionPanel) actions.append(openCollection);
     let list = element("p", "No matching offers are available for this scenario.");
     if (items.length && settings.layout === "carousel") list = carousel(items);
+    else if (items.length && settings.layout === "comparison") {
+      panel.append(element("h4", "Compare partner offers"));
+      list = carousel(items, true);
+    }
     else if (items.length) {
       list = element("ul");
-      list.className = settings.layout === "comparison" ? "buyget-offer-grid buyget-comparison"
-        : settings.layout === "strip" ? "buyget-offer-grid buyget-strip" : "buyget-offer-grid buyget-set";
-      const heading = element("h4", settings.layout === "comparison" ? "Compare partner offers" : settings.layout === "strip" ? "Style it with" : "Complete the set");
+      list.className = settings.layout === "strip" ? "buyget-offer-grid buyget-strip" : "buyget-offer-grid buyget-set";
+      const heading = element("h4", settings.layout === "strip" ? "Style it with" : "Complete the set");
       panel.append(heading);
       list.append(...(settings.layout === "bundle" ? items.slice(0, 4) : settings.layout === "strip" ? items.slice(0, 2) : items));
     }
@@ -731,6 +740,7 @@
 
   function detectProduct() {
     const declared = document.querySelector("[data-buyget-product-id]");
+    if (declared?.dataset.buygetProductId === "PRODUCT_ID") return null;
     if (declared?.dataset.buygetProductId) return {
       id: declared.dataset.buygetProductId, title: declared.dataset.buygetProductTitle || document.querySelector("h1")?.textContent,
       image: declared.dataset.buygetProductImage,
@@ -781,7 +791,7 @@
       product.analytics = false;
       try {
         const flags = await api("product", {}, {method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({id: product.id, title: product.title, url: product.url, image: product.image,
+          body: JSON.stringify({id: product.id, title: product.title, url: ownUrl(location.pathname), image: product.image,
             price: value.price == null ? "" : String(value.price), currency: value.currency})});
         if (current !== generation) return;
         product.analytics = flags.analytics !== 0;
@@ -796,7 +806,7 @@
     const spinner = offerLoading("Finding partner offers…");
     mount.append(spinner);
     try {
-      const result = await api("offers", {product: product.id});
+      const result = await api("offers", {page: location.pathname, product: product.id});
       if (current === generation) render(result);
     } catch { /* Keep the merchant's page usable while BuyGet is unavailable. */ }
     finally { spinner.remove(); }
@@ -835,14 +845,12 @@
     }
   }
 
-  const ready = api("config").then(async (config) => {
+  const ready = api("config", {page: location.pathname}).then(async (config) => {
     settings = config;
     if (["carousel", "comparison", "bundle"].includes(script.dataset.previewLayout)) {
       settings = {...settings, layout: script.dataset.previewLayout};
     }
-    restoreCollection();
-    if (settings.saved_panel !== "off") mountCollectionPanel();
-    refreshSavedOffers();
+
     try { mount = document.querySelector(settings.mount); } catch { /* Invalid storefront selector. */ }
     if (mount && settings.platform === "woocommerce") {
       const cart = mount.closest(".summary")?.querySelector("form.cart");
@@ -862,12 +870,19 @@
         history.replaceState(history.state, "", current);
       }).catch(() => {});
     }
+    if (settings.page_allowed === false) {
+      setConsent(false);
+      return;
+    }
+    restoreCollection();
+    if (settings.saved_panel !== "off") mountCollectionPanel();
+    refreshSavedOffers();
     await setProduct(detected);
   }).catch(() => {});
   window.BuyGet = {
     setConsent,
     setProduct: (value) => ready.then(() => {
-      if (!settings) return;
+      if (!settings || settings.page_allowed === false) return;
       const pageChanged = navigation !== location.pathname;
       navigation = location.pathname;
       try { mount = document.querySelector(settings.mount); } catch { mount = null; }
