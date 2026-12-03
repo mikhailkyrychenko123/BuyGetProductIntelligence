@@ -6,6 +6,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import os
 import sqlite3
 import threading
@@ -774,6 +775,11 @@ def operator_refresh(action: str, mid: str, token: str) -> dict:
     with db_connect() as db:
         result = db.execute("SELECT * FROM sync_state WHERE mid=?", (mid,)).fetchone()
     if not result or result["error"]:
+        error = result["error"] if result else ""
+        if re.match(r"(?:Rakuten API )?HTTP(?: Error)? 401\b", error):
+            return {"error_code": "rakuten_unauthorized"}
+        if re.match(r"(?:Rakuten API )?HTTP(?: Error)? 403\b", error):
+            return {"error_code": "rakuten_forbidden"}
         raise RuntimeError("Rakuten Product Search did not finish")
     return {"count": result["match_total"], "pages": result["fetched_pages"], "complete": bool(result["complete"])}
 

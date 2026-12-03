@@ -487,7 +487,17 @@
             <button id="startPartnerRefresh">Start refresh</button>
           </form>
           <p id="partnerRefreshStatus" class="refresh-status" role="status" aria-live="polite"></p>
-          <button id="syncRakutenSftp" type="button" disabled>Check and import SFTP feeds</button>
+          <form id="rakutenFtpForm" autocomplete="off">
+            <fieldset>
+              <legend>Shared Rakuten feeds · FTP</legend>
+              <p>Use the server connection or enter credentials for this run. Checking lists files. Importing updates the shared catalog and records product changes.</p>
+              <label>Publisher SID<input name="sid" inputmode="numeric"></label>
+              <label>FTP username<input name="user"></label>
+              <label>FTP password<input name="password" type="password" autocomplete="new-password"></label>
+              <button id="checkRakutenFtp" type="submit" value="ftp-check" disabled>Check connection</button>
+              <button id="syncRakutenSftp" type="submit" value="sftp" disabled>Import feeds</button>
+            </fieldset>
+          </form>
           <p id="sftpSetupStatus" class="field-help"></p>
           <div id="sftpFeedResults"></div>
         </details>

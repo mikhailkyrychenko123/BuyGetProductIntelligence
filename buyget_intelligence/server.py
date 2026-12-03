@@ -1360,10 +1360,21 @@ class Handler(BaseHTTPRequestHandler):
                 enabled = set(enabled_catalogs(store_settings))
                 assigned = {value.removeprefix("rakuten:") for value in store_settings["merchants"]}
                 seen = {row[0] for row in db.execute("SELECT mid FROM shared_feed_seen WHERE site_id=?", (target,))}
+                available = {feed["mid"]: feed for feed in shared_rakuten_feeds()}
+                # The operator's local-demo workspace holds the shared BuyGet channel.
+                shared_channel = db.execute(
+                    "SELECT partners FROM rakuten_workspaces WHERE site_id='local-demo'"
+                ).fetchone()
+                if shared_channel:
+                    _, shared_relationships = unpack_relationships(json.loads(shared_channel["partners"]))
+                    for mid, relationship in shared_relationships.items():
+                        if relationship["status"] == "active" and relationship.get("advertiser_status") != "inactive":
+                            available.setdefault(mid, {"mid": mid, "name": relationship["name"],
+                                                       "products": 0, "updated": None})
                 shared_feeds = [
                     {**feed, "enabled": f"rakuten:{feed['mid']}" in enabled,
                      "new": feed["mid"] not in seen and feed["mid"] not in assigned}
-                    for feed in shared_rakuten_feeds()
+                    for feed in sorted(available.values(), key=lambda row: row["name"].casefold())
                 ]
                 return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete,
                                           "offer_source": store_settings.get("offer_source", "shared"),
@@ -1588,7 +1599,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "GET":
                     return self.respond(200, PARTNER_REFRESH.status())
                 body = self.read_json()
-                if not PARTNER_REFRESH.start(body.get("action"), body.get("mid"), body.get("token")):
+                if not PARTNER_REFRESH.start(body.get("action"), body.get("mid"), body.get("token"), body.get("ftp")):
                     return self.respond(409, {"error": "A Rakuten refresh is already running"})
                 return self.respond(202, PARTNER_REFRESH.status())
             if path == "/admin/merchant-catalogs" and self.command == "GET":

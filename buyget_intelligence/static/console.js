@@ -1054,7 +1054,7 @@ function renderSharedRakuten() {
   const feeds = (rakutenWorkspace?.shared_feeds || []).filter((row) => `${row.name} ${row.mid}`.toLowerCase().includes(query));
   if (!feeds.length) { output.textContent = "No shared feeds match."; return; }
   const list = table(["Advertiser", "MID", "Snapshot products", "Latest snapshot", "Status"], feeds.map(
-    (row) => [row.name, row.mid, row.products, row.updated || "—", row.enabled ? "Connected" : ""]
+    (row) => [row.name, row.mid, row.products, row.updated || "—", !row.products ? "Feed not imported" : row.enabled ? "Connected" : ""]
   ));
   const site = rakutenSite();
   feeds.forEach((feed, index) => {
@@ -1079,14 +1079,16 @@ function renderSharedRakuten() {
       cell.append(button);
     };
     if (rakutenWorkspace.offer_source !== "shared") return;
-    if (feed.new) {
+    if (feed.new && feed.products) {
       row.cells[0].replaceChildren();
       addAction(row.cells[0], `${feed.name} · New`, "shared-seen");
       row.cells[0].firstChild.classList.add("new-shared-feed");
     }
-    if (!feed.enabled) addAction(row.cells[4], "Add feed", "shared-add");
+    if (feed.products && !feed.enabled) addAction(row.cells[4], "Add feed", "shared-add");
   });
-  output.replaceChildren(list);
+  const summary = document.createElement("p");
+  summary.textContent = `${feeds.length} active partners · ${feeds.filter((feed) => feed.products > 0).length} imported feeds`;
+  output.replaceChildren(summary, list);
 }
 byId("sharedRakutenSearch").addEventListener("input", renderSharedRakuten);
 
@@ -2130,8 +2132,12 @@ function renderRefreshStatus(result) {
   button.disabled = !result.available || result.status === "running";
   const status = byId("partnerRefreshStatus");
   status.dataset.state = result.status || "idle";
-  byId("syncRakutenSftp").disabled = !result.sftp_configured || result.status === "running";
-  byId("sftpSetupStatus").textContent = result.sftp_configured ? "" : "SFTP requires server setup.";
+  for (const id of ["checkRakutenFtp", "syncRakutenSftp"]) {
+    byId(id).disabled = !result.available || result.status === "running";
+  }
+  byId("sftpSetupStatus").textContent = result.sftp_configured
+    ? "Server connection ready. Leave the fields blank to use it."
+    : "Enter your Rakuten FTP credentials to continue.";
   const feeds = byId("sftpFeedResults");
   feeds.replaceChildren();
   if (result.feeds?.length) feeds.append(table(["Feed", "Status", "Products"],
@@ -2144,7 +2150,8 @@ function renderRefreshStatus(result) {
       partnerships: "Partnerships · comparing the full active advertiser list with the saved list",
       products: "Product Search · updating matching products, prices and availability",
       creatives: "Link Locator · updating text links and banners",
-      sftp: "SFTP · checking feed files and importing newer snapshots",
+      sftp: "FTP · importing newer catalog snapshots",
+      "ftp-check": "FTP · connecting and listing catalog files",
     }[result.action] || "Refreshing Rakuten data";
     const elapsed = result.started_at ? ` · ${Math.max(1, Math.floor(Date.now() / 1000 - result.started_at))} sec` : "";
     status.textContent = `${task}${mid}${elapsed}. Saved catalog data stays available while this runs.`;
@@ -2152,7 +2159,7 @@ function renderRefreshStatus(result) {
   else if (result.status === "error") status.textContent = result.error;
   else {
     const unit = {products: "reported matches", creatives: "text links and banners", partnerships: "active advertisers",
-      sftp: "imported feeds"}[result.action];
+      sftp: "imported feeds", "ftp-check": "available feed files"}[result.action];
     if (result.action === "partnerships") {
       const added = result.added || [];
       const removed = result.removed || [];
@@ -2184,11 +2191,14 @@ async function readRefreshStatus() {
 byId("partnerRefreshPanel").addEventListener("toggle", () => {
   if (byId("partnerRefreshPanel").open) readRefreshStatus();
 });
-byId("syncRakutenSftp").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
+byId("rakutenFtpForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.submitter;
+  const fields = Object.fromEntries(new FormData(event.currentTarget));
+  const ftp = Object.values(fields).some(Boolean) ? fields : undefined;
   button.disabled = true;
   try {
-    renderRefreshStatus(await admin("partner-refresh", {action: "sftp"}));
+    renderRefreshStatus(await admin("partner-refresh", {action: button.value, ftp}));
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(readRefreshStatus, 3000);
   } catch (error) {
