@@ -30,6 +30,10 @@ class PartnerRefresh:
             raise ValueError("Choose a Rakuten data source")
         if action == "sftp" and not self.sftp_configured():
             raise ValueError("Configure Rakuten SFTP and its SID on the server first")
+        if action == "sftp" and mid is not None and mid != "" and (
+            not isinstance(mid, str) or not re.fullmatch(r"[0-9]{1,20}", mid)
+        ):
+            raise ValueError("Choose a valid Rakuten advertiser")
         if action in ("products", "creatives") and (not isinstance(mid, str) or not re.fullmatch(r"[0-9]{1,20}", mid)):
             raise ValueError("Choose an active Rakuten advertiser")
         if action != "sftp" and (not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/=-]{10,4096}", token)):
@@ -39,7 +43,7 @@ class PartnerRefresh:
         with self.lock:
             if self.state["status"] == "running":
                 return False
-            self.state = {"status": "running", "action": action, "mid": mid if action in ("products", "creatives") else "",
+            self.state = {"status": "running", "action": action, "mid": mid or "" if action != "partnerships" else "",
                           "started_at": int(time.time())}
             threading.Thread(target=self.run, args=(action, self.state["mid"], token), daemon=True).start()
         return True
@@ -54,11 +58,13 @@ class PartnerRefresh:
                            "--sid", environment["BUYGET_RAKUTEN_SFTP_SID"], "--db", str(self.database.resolve()),
                            "--host", environment.get("BUYGET_RAKUTEN_SFTP_HOST", "rakuten-catalog"),
                            "--remote-dir", environment.get("BUYGET_RAKUTEN_SFTP_DIR", ".")]
+                if mid:
+                    command.extend(("--merchant", mid))
                 response = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", env=environment, timeout=7200)
                 feeds = json.loads(response.stdout)
                 status = {"status": "partial" if response.returncode else "complete",
                           "count": sum(feed["status"] == "imported" for feed in feeds),
-                          "feeds": [{key: feed.get(key) for key in ("feed", "status", "products")} for feed in feeds]}
+                          "feeds": [{key: feed.get(key) for key in ("feed", "status", "products", "error")} for feed in feeds]}
             else:
                 response = subprocess.run([sys.executable, "-B", str(self.script), "operator-refresh"],
                                       input=json.dumps({"action": action, "mid": mid, "token": token}),

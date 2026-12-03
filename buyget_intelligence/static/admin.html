@@ -8,7 +8,7 @@
   <script src="console.js" defer></script>
 </head>
 <body class="console">
-  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="40" height="40" alt=""> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
+  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="60" height="60" alt=""> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
   <main>
     <div id="buygetLoading" class="buyget-loading" role="status" hidden><span class="buyget-loading-mark" aria-hidden="true"></span><span id="buygetLoadingText">Loading workspace…</span></div>
     <section class="console-hero">
@@ -122,6 +122,7 @@
         <form id="settings">
           <label>Store ID<input name="site_id" required placeholder="my-store"></label>
           <label>Storefront origin<input name="origin" type="url" required placeholder="https://shop.example"></label>
+          <label>Primary market<input name="market" maxlength="80" placeholder="United Kingdom"></label>
           <label>Platform<select name="platform"><option value="auto">Automatic product detection</option><option value="woocommerce">WooCommerce</option><option value="custom">Custom store</option></select></label>
           <label>Widget container selector<input name="mount" value="#buyget-offers" required></label>
           <label class="check"><input name="enabled" type="checkbox"> Enable partner offers</label>
@@ -337,6 +338,8 @@
         <label>Installation status<select id="portfolioStatus"><option value="all">Any status</option><option value="verified">Verified</option><option value="unverified">Needs verification</option></select></label>
         <label>Platform<select id="portfolioPlatform"><option value="">All platforms</option><option value="custom">Custom</option><option value="woocommerce">WooCommerce</option><option value="auto">Automatic detection</option></select></label>
         <label>Offer source<select id="portfolioSource"><option value="">All sources</option><option value="shared">Shared BuyGet</option><option value="own">Store-owned Rakuten</option></select></label>
+        <label>Market<select id="portfolioMarket"><option value="">All markets</option></select></label>
+        <label>Store stage<select id="portfolioStage"><option value="">All stages</option><option>Setup</option><option>Preview</option><option>Live</option><option>Paused</option><option>Off</option></select></label>
         <button type="button" id="refreshPortfolio">Refresh overview</button>
       </div>
       <div id="portfolioStores" aria-live="polite"></div>
@@ -344,6 +347,23 @@
         <summary>All occasions · activity in the last 30 days</summary>
         <button type="button" data-jump="configuration">Edit the selected store</button>
         <div id="occasionOverviewRows"></div>
+      </details>
+      <details id="operatorFeeds">
+        <summary>Feed health</summary>
+        <p>Shared Rakuten full snapshots. Change counts reflect the last imported snapshot with history.</p>
+        <button type="button" id="operatorSyncFeeds">Check all feeds</button>
+        <p id="operatorFeedStatus" role="status"></p><div id="operatorFeedRows"></div>
+      </details>
+      <details id="operatorReports">
+        <summary>Reports</summary>
+        <label>Reporting window<select id="operatorReportDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
+        <div id="operatorReportRows" aria-live="polite"></div>
+      </details>
+      <details id="operatorAudit">
+        <summary>Change history</summary>
+        <label class="check"><input type="checkbox" id="operatorAuditScope"> Only the selected store</label>
+        <button type="button" id="refreshOperatorAudit">Refresh history</button>
+        <div id="operatorAuditRows" aria-live="polite"></div>
       </details>
     </section>
     <section class="workspace-panel" data-panel="activity" hidden>

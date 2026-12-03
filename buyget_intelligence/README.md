@@ -51,6 +51,8 @@ For WooCommerce, select WooCommerce in Store settings and download the installab
 
 ## Partner destinations
 
+**Rakuten offer review in Firefox.** In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `buyget_intelligence/rakuten_firefox/manifest.json`. On Rakuten offer detail pages opened by BuyGet with `#buyget-review`, it clicks the official **Apply** button once if clearly available. Read the agreement and submit it on Rakuten yourself. Firefox removes temporary extensions upon restart. Without the helper, the same link opens the offer for manual review. Include the `url` field in the sanitized advertiser directory supplied at deploy time to populate **Store website** links.
+
 **Shop by occasion** runs locally. BuyGet scans eligible in-stock listings for each store's approved catalogs. A catalog revision or the next five-minute cache window triggers a lazy refresh. Named occasions appear only when the eligible inventory contains matches. The displayed order favors the current store product, diversity of matching merchants, and store-specific saves once there is enough evidence. Editable English themes and matching terms live in `scenarios.py`; new listings can activate existing themes without adding a merchant ID. Turning off the occasion control stops scenario selection on the storefront.
 
 ### Rakuten Product Catalog over SFTP
@@ -64,6 +66,8 @@ python3 rakuten_catalog/sync_sftp.py --host rakuten-catalog --sid YOUR_SID --db 
 ```
 
 The sync lists full snapshots for the chosen SID, downloads them to a temporary directory, and imports only newer snapshots by the feed header time. A failed file keeps its previously imported snapshot. Missing remote files do not delete catalogs. Product history records changes observed in accepted snapshots and is visible under each Rakuten partner. It does not infer sales from availability.
+
+In **Store overview**, **Feed health** shows shared catalog snapshots and the last result per SFTP file. Retry one Rakuten advertiser or check all configured feeds. Market and stage filters help find storefronts. Operator pauses apply independently of the merchant's own pause. **Reports** separates browser activity, confirmed store orders, and imported Rakuten figures by currency. **Change history** records changes by operator or store account and starts recording after this version is installed.
 
 ### Store-owned Rakuten channels
 

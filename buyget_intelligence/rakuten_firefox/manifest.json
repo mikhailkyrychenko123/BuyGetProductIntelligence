@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "BuyGet Rakuten Offer Helper",
+  "version": "1.0.0",
+  "description": "Opens Rakuten's review dialog from an explicit BuyGet offer link.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "rakuten-offer-helper@buyget.local"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://publisher.rakutenadvertising.com/advertisers/*/offers/*/details*"],
+      "js": ["review.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -21,20 +21,26 @@ def sftp(host, commands, directory):
     ).stdout
 
 
-def sync(host, remote_dir, sid, database):
+def sync(host, remote_dir, sid, database, merchant=None):
     with tempfile.TemporaryDirectory(prefix="buyget-rakuten-") as temporary:
         cd = f'cd "{remote_dir}"\n'
         listing = sftp(host, cd + "ls -1\n", temporary)
         pattern = re.compile(rf"[0-9]+_{sid}_mp\.txt(?:\.gz)?")
         names = sorted({line.strip() for line in listing.splitlines() if pattern.fullmatch(line.strip())},
                        key=lambda name: (name.removesuffix(".gz"), not name.endswith(".gz")))
+        if merchant:
+            names = [name for name in names if name.split("_", 1)[0] == merchant]
         if not names:
             raise ValueError("No full Product Catalog feeds found for the configured SID.")
         results = []
         with closing(sqlite3.connect(database, timeout=30)) as db:
             with db:
                 init_catalog(db)
+                db.execute("""CREATE TABLE IF NOT EXISTS rakuten_sync_results (
+                    feed TEXT PRIMARY KEY, merchant TEXT NOT NULL, status TEXT NOT NULL,
+                    checked_at TEXT NOT NULL, detail TEXT NOT NULL)""")
             for name in names:
+                mid = name.split("_", 1)[0]
                 try:
                     sftp(host, cd + f'get "{name}"\n', temporary)
                     with db:
@@ -42,9 +48,15 @@ def sync(host, remote_dir, sid, database):
                     results.append({"feed": name, "merchant": mid, "status": "unchanged" if count is None else "imported",
                                     "products": count})
                 except (subprocess.SubprocessError, OSError, EOFError, ValueError, sqlite3.Error) as error:
-                    results.append({"feed": name, "status": "failed", "error": str(error)})
+                    detail = ("Download failed" if isinstance(error, subprocess.SubprocessError)
+                              else "Catalog database update failed" if isinstance(error, sqlite3.Error) else "Feed validation failed")
+                    results.append({"feed": name, "merchant": mid, "status": "failed", "error": detail})
                 finally:
                     (Path(temporary) / name).unlink(missing_ok=True)
+                with db:
+                    db.execute("""INSERT OR REPLACE INTO rakuten_sync_results
+                        VALUES (?,?,?,datetime('now'),?)""",
+                        (name, mid, results[-1]["status"], results[-1].get("error", "")))
         return results
 
 
@@ -53,6 +65,7 @@ def main():
     parser.add_argument("--host", default="rakuten-catalog", help="OpenSSH host alias")
     parser.add_argument("--remote-dir", default=".")
     parser.add_argument("--sid", required=True)
+    parser.add_argument("--merchant", help="Only import this Rakuten MID")
     parser.add_argument("--db", required=True, type=Path)
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.host):
@@ -61,8 +74,10 @@ def main():
         parser.error("Invalid remote directory")
     if not re.fullmatch(r"[0-9]+", args.sid) or not args.db.is_file():
         parser.error("Provide a numeric SID and an existing catalog database")
+    if args.merchant and not re.fullmatch(r"[0-9]{1,20}", args.merchant):
+        parser.error("Provide a numeric Rakuten merchant ID")
     try:
-        results = sync(args.host, args.remote_dir, args.sid, args.db)
+        results = sync(args.host, args.remote_dir, args.sid, args.db, args.merchant)
     except (subprocess.SubprocessError, OSError, ValueError, sqlite3.Error) as error:
         parser.exit(1, f"SFTP sync failed: {error}\n")
     print(json.dumps(results, indent=2, ensure_ascii=False))

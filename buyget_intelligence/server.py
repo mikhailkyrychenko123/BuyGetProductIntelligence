@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from partner_refresh import PartnerRefresh
 import rakuten_reports
 import store_network
+import operator_console
 from rakuten_workspace import (
     active_partners as read_rakuten_partners, directory as rakuten_directory, feed_dates, init_workspace, private_catalog,
     unpack_relationships,
@@ -105,6 +106,7 @@ def initialize(base, demo_affiliates=True):
         init_workspace(db)
         rakuten_reports.initialize(db)
         store_network.initialize(db)
+        operator_console.initialize(db)
         db.execute("""CREATE TABLE IF NOT EXISTS connected_products (
             site_id TEXT NOT NULL, product_id TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL,
             image TEXT NOT NULL, price TEXT NOT NULL, currency TEXT NOT NULL, seen INTEGER NOT NULL,
@@ -164,6 +166,9 @@ def clean_settings(body):
         not isinstance(key, str) or key not in SCENARIOS for key in selected
     ):
         raise ValueError("Choose valid occasion scenarios")
+    market = body.get("market", "")
+    if not isinstance(market, str) or len(market) > 80:
+        raise ValueError("Enter a market of up to 80 characters")
     return {
         "origin": origin, "platform": platform, "mount": str(body.get("mount", "#buyget-offers"))[:160],
         "enabled": body.get("enabled") is True, "preview": body.get("preview") is True,
@@ -173,6 +178,7 @@ def clean_settings(body):
         "analytics_enabled": body.get("analytics_enabled") is not False, "layout": layout,
         "scenarios_enabled": body.get("scenarios_enabled") is not False,
         "selected_scenarios": list(dict.fromkeys(selected)),
+        "market": market.strip(),
         "saved_panel": body.get("saved_panel", "auto") if body.get("saved_panel", "auto") in ("auto", "manual", "off") else "auto",
     }
 
@@ -293,7 +299,7 @@ def channel_settings(db, site, settings):
 def offers(settings, product_id, scenario="", product_title="", scenario_evidence=None):
     rule = settings["rules"].get(product_id, settings.get("default_rule")) if PRODUCT_ID.fullmatch(product_id) else None
     merchant_ids = enabled_catalogs(settings)
-    if not settings["enabled"] or settings.get("merchant_paused") or not rule or not merchant_ids:
+    if not settings["enabled"] or settings.get("merchant_paused") or settings.get("operator_paused") or not rule or not merchant_ids:
         return {"offers": [], "bundle": None}
     path = storefront_catalog(settings)
     options, available = catalog_scenarios(path, merchant_ids, product_title or product_id, scenario_evidence) if settings.get("scenarios_enabled", True) else ([], {})
@@ -484,7 +490,7 @@ def collection_offers(settings, ids):
     if len(ids) > 25 or any(not PRODUCT_ID.fullmatch(value) for value in ids):
         raise ValueError("Invalid saved offer IDs")
     approved = set(enabled_catalogs(settings))
-    if not settings["enabled"] or settings.get("merchant_paused") or not approved or not ids:
+    if not settings["enabled"] or settings.get("merchant_paused") or settings.get("operator_paused") or not approved or not ids:
         return []
     items = []
     with closing(sqlite3.connect(storefront_catalog(settings).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
@@ -681,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
                                           "scenarios_enabled": settings.get("scenarios_enabled", True),
                                           "saved_panel": settings.get("saved_panel", "auto"),
                                           "analytics_enabled": settings.get("analytics_enabled", True),
-                                          "enabled": settings["enabled"] and not settings.get("merchant_paused")}, origin=cors)
+                                          "enabled": settings["enabled"] and not (settings.get("merchant_paused") or settings.get("operator_paused"))}, origin=cors)
             if self.command == "GET" and path.path == "/v1/offers":
                 product = query.get("product", [""])[0]
                 scenarios_enabled = settings.get("scenarios_enabled", True)
@@ -833,6 +839,36 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(403, {"error": "This store is outside your account"})
             if path == "/admin/profile" and self.command == "GET":
                 return self.respond(200, {"role": "merchant" if scope else "operator", "site_id": scope})
+            if path in ("/admin/feed-health", "/admin/operator-reports", "/admin/change-history", "/admin/operator-pause"):
+                if scope:
+                    return self.respond(403, {"error": "Operator access required"})
+                if path == "/admin/feed-health" and self.command == "GET":
+                    return self.respond(200, {"feeds": operator_console.feed_health(CATALOG), "job": PARTNER_REFRESH.status()})
+                if path == "/admin/operator-reports" and self.command == "GET":
+                    days = int(query.get("days", ["30"])[0])
+                    if days not in (7, 30, 90):
+                        raise ValueError("Choose a 7-, 30-, or 90-day window")
+                    return self.respond(200, operator_console.reports(db, days))
+                if path == "/admin/change-history" and self.command == "GET":
+                    rows = db.execute("""SELECT happened,actor,site,action,details FROM operator_audit
+                        WHERE (?='' OR site=?) ORDER BY id DESC LIMIT 100""", (site, site)).fetchall()
+                    return self.respond(200, [{**dict(row), "details": json.loads(row["details"])} for row in rows])
+                if path == "/admin/operator-pause" and self.command == "POST":
+                    if self.headers.get("Origin") != self.server.base:
+                        return self.respond(403, {"error": "Open the BuyGet console to make changes."})
+                    paused = self.read_json().get("paused")
+                    if not isinstance(paused, bool):
+                        raise ValueError("Choose pause or resume.")
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute("SELECT settings FROM sites WHERE site_id=?", (site,)).fetchone()
+                    if not row:
+                        raise ValueError("Select a saved store.")
+                    previous = json.loads(row["settings"])
+                    current = {**previous, "operator_paused": paused}
+                    db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(current), site))
+                    operator_console.settings_audit(db, scope, site, previous, current)
+                    db.commit()
+                    return self.respond(200, {"paused": paused})
             if path == "/admin/occasion-options" and self.command == "GET":
                 return self.respond(200, {"options": [{"id": key, "label": value[0]} for key, value in SCENARIOS.items()],
                                           "defaults": DEFAULT_OCCASIONS, "limit": MAX_OCCASIONS})
@@ -902,8 +938,16 @@ class Handler(BaseHTTPRequestHandler):
                         not isinstance(body.get(key), bool) for key in ("widget", "analytics")
                     ):
                         raise ValueError("Invalid product settings")
+                    db.execute("BEGIN IMMEDIATE")
+                    previous = db.execute("SELECT widget,analytics FROM connected_products WHERE site_id=? AND product_id=?",
+                                          (target, product)).fetchone()
                     changed = db.execute("UPDATE connected_products SET widget=?,analytics=? WHERE site_id=? AND product_id=?",
                                          (body["widget"], body["analytics"], target, product)).rowcount
+                    if previous:
+                        operator_console.audit(db, scope, target, f"Product controls · {product}", {
+                            key: {"before": bool(previous[key]), "after": body[key]}
+                            for key in ("widget", "analytics") if bool(previous[key]) != body[key]
+                        })
                     db.commit()
                     return self.respond(200 if changed else 404, {"updated": bool(changed)})
                 rows = db.execute("""SELECT * FROM connected_products WHERE site_id=?
@@ -982,6 +1026,8 @@ class Handler(BaseHTTPRequestHandler):
                                 raise ValueError("Verify the installation and import at least one feed from an active partnership first.")
                         db.execute("UPDATE sites SET settings=json_set(settings, '$.offer_source', ?, '$.own_sid', ?) WHERE site_id=?",
                                    (source, selected_sid, target))
+                        operator_console.settings_audit(db, scope, target, current,
+                                                        {**current, "offer_source": source, "own_sid": selected_sid})
                     elif action == "queue":
                         mids = body.get("mids")
                         state = body.get("state")
@@ -1060,6 +1106,7 @@ class Handler(BaseHTTPRequestHandler):
                         "site_id": row["site_id"], "origin": settings["origin"], "platform": settings["platform"],
                         "catalogs": len(enabled_catalogs(settings)), "enabled": settings["enabled"],
                         "preview": settings.get("preview", False), "paused": settings.get("merchant_paused", False),
+                        "operator_paused": settings.get("operator_paused", False), "market": settings.get("market", ""),
                         "events": row["events"], "sessions": row["sessions"], "last_event": row["last_event"],
                         "clicks": row["clicks"], "orders": row["orders"], "views": row["views"],
                         "offer_source": settings.get("offer_source", "shared"),
@@ -1200,20 +1247,23 @@ class Handler(BaseHTTPRequestHandler):
                 site = body.get("site_id", "")
                 if not isinstance(site, str) or not ID.fullmatch(site):
                     raise ValueError("Enter a valid store ID")
+                db.execute("BEGIN IMMEDIATE")
                 if scope:
                     if site != scope:
                         return self.respond(403, {"error": "This store is outside your account"})
                     stored = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (scope,)).fetchone()["settings"])
                     settings = clean_settings({**stored, **{key: body[key] for key in
                         ("mount", "limit", "rules", "default_rule", "disabled_partners", "merchant_paused",
-                         "analytics_enabled", "layout", "scenarios_enabled", "saved_panel", "selected_scenarios") if key in body}})
+                         "analytics_enabled", "layout", "scenarios_enabled", "saved_panel", "selected_scenarios", "market") if key in body}})
                     if stored.get("self_service"):
                         settings["self_service"] = True
                     settings["offer_source"] = stored.get("offer_source", "shared")
                     settings["own_sid"] = stored.get("own_sid", "")
+                    settings["operator_paused"] = stored.get("operator_paused", False)
                     if stored["mount"] != settings["mount"]:
                         db.execute("DELETE FROM connection_checks WHERE site_id=?", (scope,))
                     db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(settings), scope))
+                    operator_console.settings_audit(db, scope, site, stored, settings)
                     db.commit()
                     return self.respond(200, {"site_id": scope})
                 existing = db.execute("SELECT settings FROM sites WHERE site_id=?", (site,)).fetchone()
@@ -1225,6 +1275,7 @@ class Handler(BaseHTTPRequestHandler):
                 ], "merchant_paused": previous.get("merchant_paused", False)})
                 settings["offer_source"] = previous.get("offer_source", "shared")
                 settings["own_sid"] = previous.get("own_sid", "")
+                settings["operator_paused"] = previous.get("operator_paused", False)
                 placement_changed = previous and (settings["origin"] != previous["origin"] or settings["mount"] != previous["mount"])
                 if previous.get("self_service"):
                     settings["self_service"] = True
@@ -1244,6 +1295,7 @@ class Handler(BaseHTTPRequestHandler):
                     INSERT INTO sites VALUES (?, ?, ?) ON CONFLICT(site_id) DO UPDATE SET
                     settings=excluded.settings, server_key=COALESCE(NULLIF(excluded.server_key, ''), sites.server_key)
                 """, (site, json.dumps(settings), key))
+                operator_console.settings_audit(db, scope, site, previous, settings)
                 db.commit()
                 return self.respond(200, {"site_id": site})
             if path == "/admin/preview" and self.command == "GET":

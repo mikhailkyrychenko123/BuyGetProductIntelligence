@@ -7,7 +7,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
@@ -76,9 +76,22 @@ def directory(path):
         return {
             row["advertiser_id"]: {"name": row["name"], "feed_offered": row.get("product_feed", "").lower() == "true",
                                    "market": markets.get(row.get("network"), "Unknown"),
-                                   "ships_to": row.get("ships_to") or "Unknown"}
+                                   "ships_to": row.get("ships_to") or "Unknown", "website": advertiser_website(row.get("url"))}
             for row in csv.DictReader(source) if re.fullmatch(r"[0-9]{1,20}", row.get("advertiser_id", ""))
         }
+
+
+def advertiser_website(value):
+    value = (value or "").strip()
+    if not value or any(char.isspace() for char in value):
+        return ""
+    if "://" not in value:
+        value = "https://" + value
+    try:
+        url = urlsplit(value)
+        return value if url.scheme in ("http", "https") and url.hostname and "." in url.hostname and url.username is None else ""
+    except ValueError:
+        return ""
 
 
 def private_catalog(site, sid):
