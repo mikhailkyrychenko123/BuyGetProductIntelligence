@@ -441,8 +441,11 @@
     const availability = element("small");
     const terms = group.gift_card ? element("dialog") : null;
     const promotion = group.gift_card ? element("details") : null;
-    const link = element("a", "Visit retailer ↗");
+    const actions = element("div");
+    actions.className = "buyget-offer-links";
+    const link = element("a", "Visit ↗");
     link.className = "buyget-retailer-link";
+    link.setAttribute("aria-label", `Visit retailer for ${group.title}`);
     const retailerLinks = [media, titleLink, link];
     const trackClick = () => send("offer_clicked", {offer_id: offer.id, placement: "carousel"});
     for (const anchor of retailerLinks) {
@@ -476,12 +479,14 @@
     function update() {
       row.dataset.offer = offer.id;
       price.textContent = formatPrice(offer);
+      price.hidden = variants.length > 1 && price.textContent === variantPrice(offer);
       merchant.textContent = [offer.merchant, group.gift_card && (offer.card_details || group.card_details)?.market].filter(Boolean).join(" · ");
       availability.textContent = {"preorder": "Available for preorder", "backorder": "Available on backorder"}[offer.availability] || "";
       availability.hidden = !availability.textContent;
       loadOfferImage(image, placeholder, offer);
       const valid = !preview && /^https?:\/\/[^\s]+$/i.test(offer.affiliate_url || "");
       link.hidden = !valid;
+      actions.hidden = !terms && !valid;
       for (const anchor of retailerLinks) {
         if (valid) anchor.setAttribute("href", offer.affiliate_url);
         else anchor.removeAttribute("href");
@@ -491,11 +496,14 @@
       label();
     }
     row.append(media, title, merchant, price, availability);
+    function variantPrice(variant) {
+      return formatPrice({price: variant.face_value || variant.price, currency: variant.currency});
+    }
     if (variants.length > 1) {
       const picker = element("select");
       picker.setAttribute("aria-label", `Amount for ${group.title}`);
       for (const [index, variant] of variants.entries()) {
-        const option = element("option", formatPrice({price: variant.face_value || variant.price, currency: variant.currency}));
+        const option = element("option", variantPrice(variant));
         option.value = String(index);
         picker.append(option);
       }
@@ -547,7 +555,8 @@
         terms.showModal();
         send("offer_terms_opened", {offer_id: offer.id});
       });
-      row.append(trigger, terms);
+      actions.append(trigger);
+      row.append(terms);
     }
     function updatePromotion() {
       const info = offer.promotion;
@@ -568,8 +577,9 @@
       promotion.addEventListener("toggle", () => { if (promotion.open) send("offer_promotion_opened", {offer_id: offer.id}); });
       row.append(promotion);
     }
+    actions.append(link);
+    row.append(actions);
     if (settings.saved_panel !== "off") row.append(toggle);
-    if (settings.layout !== "strip" || settings.saved_panel === "off") row.append(link);
     update();
     mount.addEventListener("buyget:collection-update", label, {signal: renderListeners.signal});
     return row;
@@ -579,39 +589,29 @@
 
   function carousel(items) {
     const section = element("div");
+    section.className = "buyget-carousel";
     section.setAttribute("role", "region");
     section.setAttribute("aria-label", "Partner offers");
     const list = element("ul");
     list.className = "buyget-offer-grid";
-    section.append(list);
+    const offersPerPage = 4;
     let page = 0;
-    const pages = Math.ceil(items.length / 4);
-    const controls = element("div");
-    controls.className = "buyget-carousel-controls";
-    const previous = element("button", "Previous");
-    const next = element("button", "Next");
+    const pages = Math.ceil(items.length / offersPerPage);
+    const previous = element("button", "‹");
+    const next = element("button", "›");
     previous.type = next.type = "button";
+    previous.className = next.className = "buyget-carousel-arrow";
+    previous.setAttribute("aria-label", "Previous offers");
+    next.setAttribute("aria-label", "Next offers");
     const status = element("span");
-    status.setAttribute("aria-live", "polite");
-    const dots = element("div");
-    dots.className = "buyget-slide-dots";
-    const slideButtons = Array.from({length: pages}, (_, index) => {
-      const button = element("button");
-      button.type = "button";
-      button.setAttribute("aria-label", `Show offers ${index * 4 + 1} to ${Math.min((index + 1) * 4, items.length)}`);
-      button.addEventListener("click", () => goTo(index));
-      dots.append(button);
-      return button;
-    });
+    status.className = "buyget-carousel-status";
+    status.setAttribute("role", "status");
     function show() {
-      list.replaceChildren(...items.slice(page * 4, page * 4 + 4));
-      status.textContent = `Page ${page + 1} of ${pages}`;
+      const start = page * offersPerPage;
+      list.replaceChildren(...items.slice(start, start + offersPerPage));
+      status.textContent = `Offers ${start + 1} to ${Math.min(start + offersPerPage, items.length)} of ${items.length}`;
       previous.disabled = page === 0;
       next.disabled = page + 1 >= pages;
-      slideButtons.forEach((button, index) => {
-        if (index === page) button.setAttribute("aria-current", "true");
-        else button.removeAttribute("aria-current");
-      });
       trackVisible();
     }
     function goTo(index) {
@@ -623,8 +623,10 @@
     previous.addEventListener("click", () => goTo(page - 1));
     next.addEventListener("click", () => goTo(page + 1));
     if (pages > 1) {
-      controls.append(previous, dots, next, status);
-      section.append(controls);
+      section.classList.add("buyget-carousel-paged");
+      section.append(previous, list, next, status);
+    } else {
+      section.append(list);
     }
     if (pages) show();
     return section;
@@ -646,8 +648,9 @@
       : "We may earn a commission from partner links. Each partner handles its own checkout."));
     panel.append(heading);
     if (result.scenarios?.length) {
-      const label = element("label", "Shop by occasion");
+      const label = element("label");
       const select = element("select");
+      select.setAttribute("aria-label", "Shop by occasion");
       const placeholder = element("option", "Explore partner picks");
       placeholder.value = "";
       placeholder.disabled = true;
@@ -697,28 +700,6 @@
     }
     const actions = element("div");
     actions.className = "buyget-widget-actions";
-    const ownKey = `own:${product.id}`;
-    if (product.title && collectionPanel) {
-      const save = element("button");
-      save.type = "button";
-      const update = () => {
-        save.textContent = collection.has(ownKey) ? "Remove this product from collection" : "Save this product to collection";
-        save.disabled = !collection.has(ownKey) && collection.size >= 25;
-      };
-      save.addEventListener("click", () => {
-        const saved = collection.has(ownKey);
-        if (!saved && collection.size >= 25) return;
-        if (saved) collection.delete(ownKey);
-        else collection.set(ownKey, {type: "own", title: product.title, url: product.url, id: ownKey,
-          productId: product.id, image: product.image});
-        send(saved ? "own_item_removed" : "own_item_saved");
-        update();
-        collectionChanged();
-      });
-      update();
-      mount.addEventListener("buyget:collection-update", update, {signal: renderListeners.signal});
-      actions.append(save);
-    }
     const openCollection = element("button", "View saved items");
     openCollection.type = "button";
     openCollection.className = "buyget-open-collection";
@@ -738,19 +719,8 @@
       panel.append(heading);
       list.append(...(settings.layout === "bundle" ? items.slice(0, 4) : settings.layout === "strip" ? items.slice(0, 2) : items));
     }
-    if (result.bundle) {
-      const bundle = element("details");
-      bundle.dataset.bundle = result.bundle.id;
-      bundle.open = true;
-      const summary = element("summary", "Browse offers");
-      bundle.append(summary, list);
-      summary.addEventListener("click", () => {
-        send(bundle.open ? "bundle_closed" : "bundle_opened", {bundle_id: result.bundle.id});
-      });
-      panel.append(bundle);
-    } else {
-      panel.append(list);
-    }
+    if (result.bundle?.id && items.length) list.dataset.bundle = result.bundle.id;
+    panel.append(list);
     renderCollection();
     mount.append(panel);
     trackVisible();

@@ -22,7 +22,6 @@
 .buyget-widget .buyget-offer details { width: 100%; margin: 0; padding-top: .4rem; font-size: .88em; }
 .buyget-widget .buyget-offer small, .buyget-widget .buyget-offer p { margin: 0; }
 .buyget-widget .buyget-offer p { margin-top: .25rem; }
-.buyget-widget .buyget-carousel-controls { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
 .buyget-widget .buyget-saved-image { display: inline-block; inline-size: 3rem; block-size: 3rem; object-fit: contain; vertical-align: middle; margin-inline-end: .5rem; }
 .buyget-widget .buyget-saved-list { display: grid; gap: .4rem; list-style: none; padding: 0; }
 .buyget-widget .buyget-saved-list li { display: flex; align-items: center; gap: .6rem; min-width: 0; margin: 0; padding: .55rem; border: 1px solid #d7e4dc; border-radius: .65rem; background: white; }
@@ -38,7 +37,7 @@
 .buyget-widget .buyget-widget-heading h2 { font-size: clamp(1.1rem, 2.8cqi, 1.4rem); letter-spacing: -.02em; margin-bottom: .25rem; }
 .buyget-widget .buyget-widget-heading p { color: #d1e0d5; margin: 0; }
 .buyget-widget > label select { width: min(100%, 26rem); }
-.buyget-widget .buyget-widget-actions button, .buyget-widget .buyget-carousel-controls > button { font-size: .84rem; padding: .32rem .55rem; }
+.buyget-widget .buyget-widget-actions button { font-size: .84rem; padding: .32rem .55rem; }
 .buyget-widget .buyget-widget-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
 .buyget-widget .buyget-open-collection { background: #dfebdc; font-weight: 650; }
 .buyget-widget .buyget-offer { gap: .33rem; padding: .55rem; border-radius: .65rem; }
@@ -51,19 +50,17 @@
 .buyget-widget .buyget-offer :is(select, button) { box-sizing: border-box; width: 100%; font-size: .78rem; line-height: 1.25; }
 .buyget-widget .buyget-offer select { padding: .3rem; min-height: 1.85rem; }
 .buyget-widget .buyget-save-offer { margin-top: auto; padding: .3rem .45rem; background: #eff4ef; }
-.buyget-widget .buyget-retailer-link { font-size: .76rem; padding-block: .15rem; background: none; color: #315f49; text-decoration: underline; }
+.buyget-widget .buyget-offer-links { display: flex; align-items: baseline; gap: .25rem; width: 100%; }
+.buyget-widget .buyget-retailer-link { margin-inline-start: auto; font-size: .75rem; padding-block: .15rem; color: #315f49; text-decoration: underline; white-space: nowrap; }
 .buyget-widget .buyget-retailer-link:hover { color: #193b2c; }
-.buyget-widget .buyget-carousel-controls { flex-wrap: wrap; margin-block: 1rem; }
-.buyget-widget .buyget-carousel-controls > span { flex-basis: 100%; text-align: center; font-size: .83rem; color: #496455; }
-.buyget-widget .buyget-slide-dots { display: flex; gap: .3rem; }
-.buyget-widget .buyget-slide-dots button { display: grid; place-items: center; padding: 0; width: 1.75rem; height: 1.75rem; border: 0; background: transparent; }
-.buyget-widget .buyget-slide-dots button::after { content: ""; width: .56rem; height: .56rem; border-radius: 50%; background: #abc0ac; }
-.buyget-widget .buyget-slide-dots button[aria-current="true"]::after { background: #254f3c; width: .85rem; border-radius: .35rem; }
+.buyget-carousel-paged { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .3rem; }
+.buyget-widget .buyget-carousel-arrow { display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; padding: 0; border-radius: 50%; font-size: 1.25rem; line-height: 1; }
+.buyget-widget .buyget-carousel-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .buyget-widget ul.buyget-comparison { grid-template-columns: 1fr; }
 .buyget-widget .buyget-comparison .buyget-offer { display: grid; grid-template-columns: minmax(3rem, 5rem) minmax(0, 1fr); align-items: center; }
 .buyget-widget .buyget-comparison .buyget-offer-media { grid-row: 1 / span 3; min-height: auto; }
 .buyget-widget .buyget-comparison .buyget-offer > :not(.buyget-offer-media):not(dialog) { grid-column: 2; }
-.buyget-widget .buyget-offer .buyget-terms-trigger { width: auto; padding: .2rem .1rem; border: 0; background: transparent; color: #315f49; text-decoration: underline; text-align: left; }
+.buyget-widget .buyget-offer .buyget-terms-trigger { width: auto; padding: .15rem 0; border: 0; background: transparent; color: #315f49; font-size: .75rem; text-decoration: underline; text-align: left; }
 .buyget-widget .buyget-terms-dialog:not([open]) { display: none; }
 .buyget-widget .buyget-terms-dialog { position: fixed; inset: 0; box-sizing: border-box; margin: auto;
   width: min(29rem, calc(100% - 2rem)); max-height: 85vh; padding: 1.25rem;
@@ -87,8 +84,9 @@
 
 .buyget-saved-tab { position: fixed; inset: 45% 0 auto auto; z-index: 1000; padding: .65rem .75rem;
   background: #422e1c; color: #fffaf0; border: 1px solid #ac8248; border-radius: .6rem 0 0 .6rem; cursor: pointer; }
-.buyget-saved-panel { position: fixed; box-sizing: border-box; z-index: 1001; inset: 1rem 1rem 1rem auto;
-  width: min(23rem, 38vw); margin: 0; padding: 1rem; background: #fff; overflow: auto; overscroll-behavior: contain; box-shadow: 0 1rem 3rem #39291440; }
+.buyget-saved-panel { position: fixed; box-sizing: border-box; z-index: 1001; inset: 1rem 1rem auto auto;
+  width: min(23rem, 38vw); max-height: calc(100vh - 2rem); max-height: calc(100dvh - 2rem);
+  margin: 0; padding: 1rem; background: #fff; overflow: auto; overscroll-behavior: contain; box-shadow: 0 1rem 3rem #39291440; }
 .buyget-saved-backdrop { position: fixed; inset: 0; z-index: 1000; background: #17392e24; }
 .buyget-saved-panel h2 { font-size: 1.16rem; }
 .buyget-saved-panel p { font-size: .84rem; }
@@ -104,7 +102,7 @@
 .buyget-saved-panel .buyget-saved-close { float: right; margin: 0 0 .35rem .45rem; }
 .buyget-saved-panel[hidden], .buyget-saved-tab[hidden], .buyget-saved-backdrop[hidden] { display: none !important; }
 @media (max-width: 800px) {
-  .buyget-saved-panel { inset: auto .5rem .5rem; width: auto; max-height: 65vh; }
+  .buyget-saved-panel { inset: auto .5rem .5rem; width: auto; max-height: 65vh; max-height: 65dvh; }
   .buyget-saved-tab { inset: auto .5rem 22vh auto; border-radius: .6rem; }
 }
 .buyget-loading-mark { display: inline-block; position: relative; width: 2rem; height: 2rem; flex: 0 0 2rem;
