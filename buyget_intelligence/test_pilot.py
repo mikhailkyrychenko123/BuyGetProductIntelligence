@@ -163,9 +163,6 @@ class PilotAccessTests(unittest.TestCase):
         with patch.object(server, "read_rakuten_partners", return_value=relationships):
             self.assertEqual(self.request(workspace, key, {"action": "sync", "sid": "12345", "token": "fixture"},
                                           origin=self.http.base)[0], 200)
-        self.assertEqual(self.request(workspace, key, {"action": "queue", "mids": ["44433"], "state": "queued"},
-                                      origin=self.http.base)[0], 200)
-        self.assertEqual(self.request(workspace, key)[1]["queued"], {"44433": "queued"})
         self.assertEqual(self.request(workspace, key)[1]["partners"]["44433"]["status"], "pending")
         switch = {"action": "source", "source": "own"}
         self.assertEqual(self.request(workspace, key, switch, origin=self.http.base)[0], 400)

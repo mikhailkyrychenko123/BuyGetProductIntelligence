@@ -833,7 +833,6 @@ async function loadRakutenWorkspace() {
   byId("rakutenFeedStatus").textContent = "";
   byId("rakutenSwitch").disabled = true;
   byId("rakutenWorkspaceCount").textContent = "";
-  byId("rakutenQueueAll").disabled = true;
   byId("rakutenPrev").disabled = true;
   byId("rakutenNext").disabled = true;
   byId("rakutenPageLabel").textContent = "";
@@ -913,83 +912,37 @@ function matchesShipping(value, query) {
 
 function rakutenMatches() {
   if (!rakutenWorkspace) return [];
-  const {directory, partners, queued, feeds} = rakutenWorkspace;
+  const {directory, partners, feeds} = rakutenWorkspace;
   const filter = byId("rakutenFilter").value;
   const search = byId("rakutenSearch").value.trim().toLowerCase();
   const market = byId("rakutenMarket").value;
   const shipping = byId("rakutenShipping").value.trim().toLowerCase();
   const feed = byId("rakutenFeedFilter").value;
-  return [...new Set([...Object.keys(directory), ...Object.keys(partners), ...Object.keys(queued)])]
+  return [...new Set([...Object.keys(directory), ...Object.keys(partners)])]
+    .filter((mid) => /^[0-9]{1,20}$/.test(mid))
     .map((mid) => ({mid, name: partners[mid]?.name || directory[mid]?.name || `MID ${mid}`,
       status: partners[mid]?.status || (rakutenWorkspace.relationships_complete ? "not-applied" : "unknown"),
-      state: queued[mid], feed: directory[mid]?.feed_offered, imported: feeds[mid],
+      feed: directory[mid]?.feed_offered, imported: feeds[mid],
       market: directory[mid]?.market || "Unknown", shipping: directory[mid]?.ships_to || "Unknown",
-      website: directory[mid]?.website || "", rakutenSiteId: directory[mid]?.rakuten_site_id || ""}))
+      website: directory[mid]?.website || ""}))
     .filter((row) => (!search || `${row.name} ${row.mid}`.toLowerCase().includes(search)) &&
       (!market || row.market === market) && matchesShipping(row.shipping, shipping) &&
       (!feed || (feed === "imported" ? row.imported : row.feed || row.imported)) &&
-      (filter === "all" || row.status === filter
-      || (filter === "queued" && row.state)))
-    .sort((a, b) => (a.state === "reviewed") - (b.state === "reviewed") || a.name.localeCompare(b.name));
-}
-
-async function changeRakutenQueue(mids, state) {
-  const site = rakutenSite();
-  try {
-    await admin(rakutenEndpoint(site), {action: "queue", mids, state});
-    if (site === rakutenSite()) await loadRakutenWorkspace();
-  } catch (error) {
-    if (site === rakutenSite()) byId("rakutenWorkspaceStatus").textContent = error.message;
-  }
-}
-
-function rakutenCandidate(row) {
-  return ["not-applied", "unknown", "temp-decline", "temp-remove", "self-removed"].includes(row.status);
-}
-
-const rakutenDashboard = "https://publisher.rakutenadvertising.com/";
-const rakutenSearch = new URL("advertisers/search", rakutenDashboard).href;
-const knownRakutenOffers = {"53966": "1925013", "54394": "2173651"};
-
-function directRakutenOffer(value, mid) {
-  try {
-    const url = new URL(value);
-    if (url.origin !== new URL(rakutenDashboard).origin || url.username || url.password ||
-        !new RegExp(`^/advertisers/${mid}/offers/[0-9]+/details/?$`).test(url.pathname)) return "";
-    return url.origin + url.pathname;
-  } catch { return ""; }
-}
-
-function rakutenPageFor(row) {
-  if (/^[0-9]{1,20}$/.test(row.rakutenSiteId)) {
-    return new URL(`sites/${row.rakutenSiteId}/overview`, rakutenDashboard).href;
-  }
-  const key = `buyget:rakuten-offer:${rakutenSite()}:${rakutenWorkspace.sid}:${row.mid}`;
-  let saved = "";
-  try { saved = directRakutenOffer(localStorage.getItem(key), row.mid); } catch { /* Storage can be disabled. */ }
-  const id = knownRakutenOffers[row.mid];
-  return saved || (id ? new URL(`advertisers/${row.mid}/offers/${id}/details`, rakutenDashboard).href : "");
+      (filter === "all" || row.status === filter))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function renderRakutenWorkspace() {
   const matches = rakutenMatches();
   const output = byId("rakutenWorkspaceRows");
   output.replaceChildren();
-  byId("rakutenQueueAll").disabled = !matches.some((row) => rakutenCandidate(row) && !row.state);
-  byId("rakutenWorkspaceCount").textContent = `${matches.length.toLocaleString("en-US")} matches · ${Object.keys(rakutenWorkspace.queued).length} in queue`;
+  byId("rakutenWorkspaceCount").textContent = `${matches.length.toLocaleString("en-US")} matches`;
   const pageSize = Number(byId("rakutenPageSize").value);
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   rakutenPage = Math.min(rakutenPage, pages);
   byId("rakutenPrev").disabled = rakutenPage === 1;
   byId("rakutenNext").disabled = rakutenPage === pages;
   byId("rakutenPageLabel").textContent = `Page ${rakutenPage} of ${pages}`;
-  const button = (label, run) => {
-    const element = document.createElement("button");
-    element.type = "button";
-    element.textContent = label;
-    element.addEventListener("click", run);
-    return element;
-  };
   for (const row of matches.slice((rakutenPage - 1) * pageSize, rakutenPage * pageSize)) {
     const card = document.createElement("article");
     card.className = "rakuten-advertiser";
@@ -999,7 +952,6 @@ function renderRakutenWorkspace() {
     const meta = document.createElement("small");
     const statuses = {active: "Active partnership", pending: "Pending in Rakuten", "not-applied": "No recorded application", unknown: "Status unknown"};
     meta.textContent = [`MID ${row.mid}`, row.market, statuses[row.status] || row.status.replaceAll("-", " "),
-      row.state === "reviewed" ? "Reviewed in BuyGet" : row.state === "queued" ? "Queued" : "",
       row.imported ? `Feed imported ${new Date(row.imported).toLocaleDateString("en-US")}`
         : row.feed ? "Feed offered · access not verified" : ""].filter(Boolean).join(" · ");
     info.append(name, meta);
@@ -1014,20 +966,7 @@ function renderRakutenWorkspace() {
       return link;
     };
     if (row.website) actions.append(newTab("Store website ↗", row.website));
-    const rakutenPage = rakutenPageFor(row);
-    actions.append(newTab(rakutenPage ? "Open in Rakuten ↗" : "Search in Rakuten ↗", rakutenPage || rakutenSearch));
-    if (row.state) {
-      actions.append(button("Copy MID", async () => {
-        try {
-          await navigator.clipboard.writeText(row.mid);
-          byId("rakutenWorkspaceStatus").textContent = `MID ${row.mid} copied. Search for it in Rakuten → Find Advertisers.`;
-        } catch { byId("rakutenWorkspaceStatus").textContent = `Search for MID ${row.mid} in Rakuten.`; }
-      }));
-      if (row.state !== "reviewed") actions.append(button("Mark reviewed", () => changeRakutenQueue([row.mid], "reviewed")));
-      actions.append(button("Remove", () => changeRakutenQueue([row.mid], "remove")));
-    } else if (rakutenCandidate(row)) {
-      actions.append(button("Add to queue", () => changeRakutenQueue([row.mid], "queued")));
-    }
+    actions.append(newTab("Apply", `https://publisher.rakutenadvertising.com/advertisers/${row.mid}/about`));
     card.append(info, actions);
     output.append(card);
   }
@@ -1035,25 +974,6 @@ function renderRakutenWorkspace() {
 byId("rakutenPrev").addEventListener("click", () => { rakutenPage--; renderRakutenWorkspace(); });
 byId("rakutenNext").addEventListener("click", () => { rakutenPage++; renderRakutenWorkspace(); });
 
-byId("rakutenQueueAll").addEventListener("click", async () => {
-  const site = rakutenSite();
-  const mids = rakutenMatches().filter((row) => rakutenCandidate(row) && !row.state).map((row) => row.mid);
-  byId("rakutenQueueAll").disabled = true;
-  for (let offset = 0; offset < mids.length; offset += 1000) {
-    try { await admin(rakutenEndpoint(site), {action: "queue", mids: mids.slice(offset, offset + 1000), state: "queued"}); }
-    catch (error) {
-      if (site === rakutenSite()) {
-        await loadRakutenWorkspace();
-        byId("rakutenWorkspaceStatus").textContent = error.message;
-      }
-      return;
-    }
-    if (site !== rakutenSite()) return;
-  }
-  byId("rakutenFilter").value = "queued";
-  rakutenPage = 1;
-  await loadRakutenWorkspace();
-});
 for (const id of ["rakutenFilter", "rakutenSearch", "rakutenMarket", "rakutenShipping", "rakutenFeedFilter", "rakutenPageSize"]) byId(id).addEventListener("input", () => {
   rakutenPage = 1;
   if (rakutenWorkspace) renderRakutenWorkspace();

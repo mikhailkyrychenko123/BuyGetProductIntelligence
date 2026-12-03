@@ -642,7 +642,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, (ROOT / "static/setup-illustrations.png").read_bytes(), "image/png", cache="public, max-age=3600")
             if self.command == "GET" and path.path in (
                 "/landing-hero.webp", "/landing-rakuten.webp", "/landing-product.webp",
-                "/landing-bundle.webp", "/landing-commission.webp",
+                "/landing-bundle.webp", "/landing-commission.webp", "/landing-feeds-art.webp",
+                "/landing-bundles-art.webp", "/landing-analytics-art.webp", "/landing-layouts-art.webp",
+                "/landing-checkout-art.webp", "/landing-stores-art.webp", "/landing-setup-art.webp",
             ):
                 file = ROOT / "static" / path.path[1:]
                 return self.respond(200, file.read_bytes(), "image/webp", cache="public, max-age=3600")
@@ -1153,10 +1155,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not store_record:
                     raise ValueError("Select a saved store first.")
                 store_settings = json.loads(store_record["settings"])
-                row = db.execute("SELECT sid, partners, queued FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
+                row = db.execute("SELECT sid, partners FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
                 sid = row["sid"] if row else ""
                 partners = json.loads(row["partners"]) if row else {}
-                queued = json.loads(row["queued"]) if row else {}
                 if self.command == "POST":
                     if self.headers.get("Origin") != self.server.base:
                         return self.respond(403, {"error": "Open the BuyGet console to make changes."})
@@ -1167,9 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
                         if not isinstance(sid, str) or not re.fullmatch(r"[0-9]{1,20}", sid):
                             raise ValueError("Enter a numeric Rakuten SID.")
                         partners = read_rakuten_partners(body.get("token"))
-                        db.execute("""INSERT INTO rakuten_workspaces VALUES (?, ?, ?, '{}')
+                        db.execute("""INSERT INTO rakuten_workspaces (site_id, sid, partners, queued) VALUES (?, ?, ?, '{}')
                             ON CONFLICT(site_id) DO UPDATE SET
-                                queued=CASE WHEN sid=excluded.sid THEN queued ELSE '{}' END,
                                 sid=excluded.sid, partners=excluded.partners""", (target, sid, json.dumps(partners)))
                     elif action == "source":
                         source = body.get("source")
@@ -1191,23 +1191,6 @@ class Handler(BaseHTTPRequestHandler):
                                    (source, selected_sid, target))
                         operator_console.settings_audit(db, scope, target, current,
                                                         {**current, "offer_source": source, "own_sid": selected_sid})
-                    elif action == "queue":
-                        mids = body.get("mids")
-                        state = body.get("state")
-                        if not isinstance(mids, list) or len(mids) > 10000 or state not in ("queued", "reviewed", "remove"):
-                            raise ValueError("Check the shortlist selection.")
-                        if any(not isinstance(mid, str) or not re.fullmatch(r"[0-9]{1,20}", mid) for mid in mids):
-                            raise ValueError("Use valid advertiser IDs.")
-                        db.execute("BEGIN IMMEDIATE")
-                        current = db.execute("SELECT queued FROM rakuten_workspaces WHERE site_id=?", (target,)).fetchone()
-                        queued = json.loads(current["queued"]) if current else {}
-                        for mid in mids:
-                            if state == "remove":
-                                queued.pop(mid, None)
-                            elif state != "queued" or mid not in queued:
-                                queued[mid] = state
-                        db.execute("""INSERT INTO rakuten_workspaces VALUES (?, '', '{}', ?)
-                            ON CONFLICT(site_id) DO UPDATE SET queued=excluded.queued""", (target, json.dumps(queued)))
                     else:
                         raise ValueError("Choose a Rakuten workspace action.")
                     db.commit()
@@ -1230,7 +1213,7 @@ class Handler(BaseHTTPRequestHandler):
                             WHERE p.network='rakuten' AND p.advertiser_status='active'
                             AND p.merchant_id IN (SELECT value FROM json_each(?))
                             GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""", (json.dumps(shared_mids),))]
-                return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete, "queued": queued,
+                return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete,
                                           "offer_source": store_settings.get("offer_source", "shared"),
                                           "sftp_configured": path is not None, "feeds": feed_dates(path),
                                           "shared_feeds": shared_feeds,

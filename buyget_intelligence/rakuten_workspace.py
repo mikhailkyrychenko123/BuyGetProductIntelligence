@@ -1,4 +1,4 @@
-"""Store-scoped Rakuten connection metadata and advertiser shortlist."""
+"""Store-scoped Rakuten connection metadata and advertiser directory."""
 
 import csv
 import json

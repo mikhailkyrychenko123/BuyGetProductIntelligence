@@ -71,7 +71,7 @@ In **Store overview**, **Feed health** shows shared catalog snapshots and the la
 
 ### Store-owned Rakuten channels
 
-In **Rakuten Partnerships**, enter the storefront's Rakuten SID and that channel's Bearer token to sync active partners. BuyGet stores the SID and returned partner IDs, and uses the token only for the request. The advertiser directory uses the existing `rakuten_catalog/data/advertisers.csv`; supply this file in the release if it is excluded from Git. The queue belongs to the BuyGet store and is cleared when changing from one connected SID to another. Apply and accept each advertiser's terms in Rakuten. “Reviewed” describes a local queue action.
+In **Rakuten Partnerships**, enter the storefront's Rakuten SID and that channel's Bearer token to sync active partners. BuyGet stores the SID and returned partner IDs, and uses the token only for the request. The advertiser directory uses the existing `rakuten_catalog/data/advertisers.csv`; supply this file in the release if it is excluded from Git. Use **Apply** to open the advertiser profile by MID in a new tab. Submit the application and accept the terms in Rakuten.
 
 To enable a private product catalog, provision a fresh SQLite file per store and SID using `rakuten_catalog.server.init_db()` with `RAKUTEN_CATALOG_DB` set to its absolute path and `rakuten_catalog` on the Python module path. Configure a separate OpenSSH alias and schedule `sync_sftp.py` with this file and that store's SID. Store the manifest outside Git and set `BUYGET_RAKUTEN_WORKSPACE_MANIFEST` to its path in the BuyGet service environment:
 

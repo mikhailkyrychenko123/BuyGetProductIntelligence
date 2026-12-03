@@ -10,7 +10,10 @@
 <body class="console">
   <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="100" height="100" alt=""><span class="brand-name">BuyGet Intelligence</span></strong>
     <nav id="landingNav" class="landing-only" aria-label="Main navigation">
-      <a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="demo">Demo</a><a class="landing-signin" href="admin">Sign in</a>
+      <a href="#features">Features</a>
+      <a href="#how-it-works">How it works</a>
+      <a href="demo">Demo</a>
+      <a class="landing-signin" href="admin">Sign in</a>
     </nav>
     <a class="workspace-demo" href="demo">Storefront demo <span aria-hidden="true">↗</span></a>
   </header>
@@ -24,15 +27,26 @@
         <a class="landing-cta" href="#registration">Connect your store</a>
       </div>
       <div class="landing-showcase" role="region" aria-label="BuyGet highlights">
-        <div class="landing-slide" data-landing-slide><img src="landing-hero.webp" width="999" height="451" alt="Illustration of the BuyGet workspace showing Rakuten product feeds, partner offers, and reported commission"></div>
-        <div class="landing-slide landing-slide-copy" data-landing-slide hidden><img src="landing-bundle.webp" alt="" width="180" height="153"><div><h2>Build better bundles</h2><p>Show relevant extras beside your product and see which combinations shoppers save.</p></div></div>
-        <div class="landing-slide landing-slide-copy" data-landing-slide hidden><img src="landing-product.webp" alt="" width="187" height="156"><div><h2>See what shoppers do</h2><p>Follow offer views, saved combinations, and retailer clicks from your product pages.</p></div></div>
-        <button class="landing-arrow landing-prev" type="button" id="landingPrevious" aria-label="Previous highlight">‹</button>
-        <button class="landing-arrow landing-next" type="button" id="landingNext" aria-label="Next highlight">›</button>
-        <div class="landing-dots" aria-label="Choose a highlight">
-          <button type="button" data-landing-index="0" aria-label="Rakuten integration" aria-current="true"></button>
-          <button type="button" data-landing-index="1" aria-label="Bundle insights"></button>
-          <button type="button" data-landing-index="2" aria-label="Shopper activity"></button>
+        <figure class="landing-slide" data-landing-slide>
+          <img src="landing-feeds-art.webp" width="1200" height="800" alt="Illustrated catalog workspace with partner offers and prices" fetchpriority="high">
+          <figcaption>Connect your Rakuten catalog</figcaption>
+        </figure>
+        <figure class="landing-slide" data-landing-slide hidden>
+          <img src="landing-bundles-art.webp" width="1200" height="800" alt="Illustrated hoodie product page with handpicked companion products">
+          <figcaption>Build better bundles</figcaption>
+        </figure>
+        <figure class="landing-slide" data-landing-slide hidden>
+          <img src="landing-analytics-art.webp" width="1200" height="800" alt="Illustrated analytics dashboard with shopper activity and saved product pairings">
+          <figcaption>See what shoppers do</figcaption>
+        </figure>
+        <div class="landing-controls" role="group" aria-label="Choose a highlight">
+          <button class="landing-arrow" type="button" id="landingPrevious" aria-label="Previous highlight">←</button>
+          <div class="landing-dots">
+            <button type="button" data-landing-index="0" aria-label="Rakuten integration" aria-current="true">01</button>
+            <button type="button" data-landing-index="1" aria-label="Bundle insights">02</button>
+            <button type="button" data-landing-index="2" aria-label="Shopper activity">03</button>
+          </div>
+          <button class="landing-arrow" type="button" id="landingNext" aria-label="Next highlight">→</button>
         </div>
       </div>
     </section>
@@ -57,24 +71,47 @@
       <p id="registerStatus" role="status"></p>
     </section>
     <section id="features" class="landing-only landing-section">
-      <h2>See what BuyGet Intelligence gives you</h2>
+      <h2>Make every product page more useful</h2>
       <div class="landing-features">
-        <article><img src="landing-product.webp" alt="" loading="lazy"><div><h3>Product performance</h3><p>See which product pages drive views, saves, and retailer clicks.</p></div></article>
-        <article><img src="landing-bundle.webp" alt="" loading="lazy"><div><h3>Bundle insights</h3><p>Discover what shoppers save alongside your products.</p></div></article>
-        <article><img src="landing-commission.webp" alt="" loading="lazy"><div><h3>Partner commissions</h3><p>Follow reported commissions on your connected Rakuten channel.</p></div></article>
-        <article><span class="setup-art art-code" aria-hidden="true"></span><div><h3>Try different layouts</h3><p>Compare a carousel, a compact list, and a complete-the-set layout.</p></div></article>
-        <article><span class="setup-art art-offers" aria-hidden="true"></span><div><h3>Keep your product first</h3><p>Shoppers buy your product through your checkout and save partner finds separately.</p></div></article>
-        <article><span class="setup-art art-links" aria-hidden="true"></span><div><h3>Meet other stores</h3><p>Opt in to discover stores with related audiences and request an introduction.</p></div></article>
+        <article class="landing-story">
+          <div><h3>See what shoppers do on your product pages</h3><p>Follow product views, saved offers, retailer clicks, and confirmed store orders. Use the activity charts to see what changed and open the event log for a closer look.</p></div>
+          <img src="landing-analytics-art.webp" width="1200" height="800" alt="Shopper activity charts and saved product combinations" loading="lazy">
+        </article>
+        <article class="landing-story landing-story-reverse">
+          <div><h3>Find combinations worth keeping</h3><p>See which partner items shoppers save alongside your products. Use those combinations to decide which extras deserve a spot on the product page.</p></div>
+          <img src="landing-bundles-art.webp" width="1200" height="800" alt="Hoodie paired with a beanie and socks" loading="lazy">
+        </article>
+        <article class="landing-story">
+          <div><h3>Manage your Rakuten offers and commissions</h3><p>Start with the shared BuyGet catalog. Connect your own Rakuten Advertising channel to use approved feeds and partner links, and review reported transactions and commissions in your workspace.</p></div>
+          <img src="landing-feeds-art.webp" width="1200" height="800" alt="Partner catalog, offers and commission reporting in one workspace" loading="lazy">
+        </article>
+        <article class="landing-story landing-story-reverse">
+          <div><h3>Choose a layout that fits your store</h3><p>Preview a carousel, a compact comparison, or a complete-the-set layout. Use shopping occasions to help customers find the right extras, from movie nights to gifts.</p></div>
+          <img src="landing-layouts-art.webp" width="1200" height="800" alt="Three illustrated storefront layouts" loading="lazy">
+        </article>
+        <article class="landing-story">
+          <div><h3>Keep your own checkout front and center</h3><p>Your product goes through your store’s cart and checkout. Shoppers can save partner finds for later and open those offers with the retailer when they are ready.</p></div>
+          <img src="landing-checkout-art.webp" width="1200" height="800" alt="Store add-to-cart beside a saved partner offers drawer" loading="lazy">
+        </article>
+        <article class="landing-story landing-story-reverse">
+          <div><h3>Meet stores your shoppers might like</h3><p>Opt in to store introductions, discover merchants with related products or shopper interests, and decide which contact requests to accept.</p></div>
+          <img src="landing-stores-art.webp" width="1200" height="800" alt="Two independent storefronts connected by a letter" loading="lazy">
+        </article>
       </div>
     </section>
     <section id="how-it-works" class="landing-only landing-section">
-      <h2>How it works</h2>
-      <ol class="landing-steps">
-        <li><strong>Create a workspace</strong><p>Register your store, then install BuyGet on one product page.</p></li>
-        <li><strong>Preview partner offers</strong><p>Verify the installation and explore the shared catalog.</p></li>
-        <li><strong>Connect your Rakuten channel</strong><p>Switch to your approved feeds when you’re ready to use your own affiliate links.</p></li>
-      </ol>
-      <a class="landing-cta" href="demo">View storefront demo</a>
+      <article class="landing-story">
+        <div>
+          <h2>Get started on one product page</h2>
+          <ol class="landing-steps">
+            <li><strong>Create a workspace.</strong> Choose WooCommerce or a custom website.</li>
+            <li><strong>Install and verify.</strong> Add BuyGet to one product page and preview shared offers.</li>
+            <li><strong>Connect your Rakuten channel.</strong> Switch to your approved feeds when you’re ready.</li>
+          </ol>
+          <a class="landing-cta" href="demo">View storefront demo</a>
+        </div>
+        <img src="landing-setup-art.webp" width="1200" height="800" alt="Illustrated setup checklist for connecting a store" loading="lazy">
+      </article>
     </section>
     <div id="workspace" hidden>
     <dialog id="storeModeDialog" aria-labelledby="storeModeTitle">
@@ -170,7 +207,7 @@
       <label>Show<select id="rakutenFilter">
         <option value="all">All advertisers</option><option value="pending">Pending in Rakuten</option>
         <option value="not-applied">No recorded application</option><option value="unknown">Status unknown</option>
-        <option value="active">Active partnerships</option><option value="queued">Application queue</option>
+        <option value="active">Active partnerships</option>
       </select></label>
       <div class="overview-controls">
         <label>Program market<select id="rakutenMarket"><option value="">All markets</option></select></label>
@@ -178,7 +215,6 @@
         <label>Feed status<select id="rakutenFeedFilter"><option value="">Any feed status</option><option value="offered">Offered</option><option value="imported">Imported</option></select></label>
         <label>Rows per page<select id="rakutenPageSize"><option>50</option><option>100</option></select></label>
       </div>
-      <button type="button" id="rakutenQueueAll">Queue all matching candidates</button>
       <p id="rakutenWorkspaceCount"></p>
       <div id="rakutenWorkspaceRows"></div>
       <div class="overview-controls">
@@ -293,7 +329,7 @@
           <li><span class="setup-art art-code" aria-hidden="true"></span><strong>1. Install</strong><span>Copy the code or install the WooCommerce plugin.</span></li>
           <li><span class="setup-art art-verify" aria-hidden="true"></span><strong>2. Verify</strong><span>Run a check on one real product page.</span></li>
           <li><span class="setup-art art-offers" aria-hidden="true"></span><strong>3. Preview</strong><span>See shared offers and choose a layout.</span><button type="button" data-jump="configuration">Store settings</button></li>
-          <li><span class="setup-art art-channel" aria-hidden="true"></span><strong>4. Connect Rakuten</strong><span>Sync your SID, queue programs and switch after import.</span><button type="button" data-jump="rakuten">Rakuten Partnerships</button></li>
+          <li><span class="setup-art art-channel" aria-hidden="true"></span><strong>4. Connect Rakuten</strong><span>Sync your SID, review advertisers, and switch after import.</span><button type="button" data-jump="rakuten">Rakuten Partnerships</button></li>
         </ol>
         <div id="registrationKeyPanel" hidden>
           <label>Your access key<input id="registrationKey" readonly type="password"></label>
