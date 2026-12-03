@@ -301,13 +301,16 @@ def sync_creatives(token: str, mid: str) -> int:
     return len(records)
 
 
-def fetch_active_partnerships(token: str) -> tuple[int, int, int]:
+def fetch_active_partnerships(token: str) -> tuple[int, int, int, list[dict[str, str]], list[dict[str, str]]]:
     """Return active partnership count, API-reported total, and count whose MIDs are in the CSV."""
     query = urllib.parse.urlencode({
         "partner_status": "active", "advertiser_status": "active", "limit": 200, "page": 1,
     })
     url = f"{PARTNERSHIPS_URL}?{query}"
     ads = {str(a["advertiser_id"]): a for a in advertisers()} if CSV_PATH.is_file() else {}
+    with db_connect() as db:
+        previous = {row["merchant_id"]: row["name"] for row in db.execute(
+            "SELECT merchant_id,name FROM active_partners WHERE network='rakuten'")}
     seen: set[str] = set()
     partners = {}
     active_count = api_total = 0
@@ -352,11 +355,14 @@ def fetch_active_partnerships(token: str) -> tuple[int, int, int]:
             break
     if len(partners) < api_total or len(partners) != active_count:
         raise RuntimeError("Список активных партнёров получен не полностью")
+    current = {mid: value[1] for mid, value in partners.items()}
+    added = [{"mid": mid, "name": current[mid]} for mid in sorted(current.keys() - previous.keys())]
+    removed = [{"mid": mid, "name": previous[mid]} for mid in sorted(previous.keys() - current.keys())]
     with db_connect() as db:
         db.execute("DELETE FROM active_partners WHERE network='rakuten'")
         db.executemany("INSERT INTO active_partners (network, merchant_id, name, category) VALUES ('rakuten', ?, ?, ?)", partners.values())
     feed_count = sum(1 for mid in seen if mid in ads and ads[mid].get("product_feed", "").lower() == "true")
-    return active_count, api_total, feed_count
+    return active_count, api_total, feed_count, added, removed
 
 
 def save_page(mid: str, products: list[dict]) -> None:
@@ -460,7 +466,7 @@ def run_global_sync(token: str, force: bool = False) -> None:
                  started_at=utc_now(), cancel_requested=False)
     try:
         set_progress(message="Проверяю активные партнёрства Rakuten…")
-        partnership_count, partnership_total, partnership_feed_count = fetch_active_partnerships(token)
+        partnership_count, partnership_total, partnership_feed_count, _, _ = fetch_active_partnerships(token)
         set_progress(message=(f"Активных партнёрств: {partnership_count} из {partnership_total}; "
                               f"из них MID с product_feed в локальном CSV: {partnership_feed_count}. Загружаю каталог…"))
         while page <= total_pages:
@@ -690,7 +696,7 @@ class Handler(BaseHTTPRequestHandler):
             return send_json(self, {"error": "Введите Bearer token"}, 400)
         if parsed.path == "/api/partners":
             try:
-                count, _, _ = fetch_active_partnerships(token)
+                count, _, _, _, _ = fetch_active_partnerships(token)
             except (RuntimeError, ValueError, OSError):
                 return send_json(self, {"error": "Rakuten не вернул полный список активных партнёров. Проверьте доступ токена."}, 502)
             return send_json(self, {"count": count})
@@ -753,8 +759,9 @@ def operator_refresh(action: str, mid: str, token: str) -> dict:
     if not DB_PATH.is_file():
         raise ValueError("The local Rakuten catalog has not been initialized")
     if action == "partnerships":
-        active, _, _ = fetch_active_partnerships(token)
-        return {"count": active, "complete": True}
+        active, total, feed_count, added, removed = fetch_active_partnerships(token)
+        return {"count": active, "total": total, "feed_count": feed_count,
+                "added": added, "removed": removed, "complete": True}
     if action not in ("products", "creatives") or not mid.isascii() or not mid.isdecimal():
         raise ValueError("Invalid catalog refresh request")
     with db_connect() as db:

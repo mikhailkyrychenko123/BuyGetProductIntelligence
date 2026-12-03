@@ -74,6 +74,9 @@ class PartnerRefresh:
                 status = {"status": "complete" if result["complete"] else "partial", "count": result["count"]}
                 if "pages" in result:
                     status["pages"] = result["pages"]
+                for key in ("total", "feed_count", "added", "removed"):
+                    if key in result:
+                        status[key] = result[key]
         except subprocess.TimeoutExpired:
             status = {"status": "error", "error": "Rakuten refresh timed out. The full catalog snapshot remains available."}
         except (OSError, subprocess.SubprocessError, ValueError, KeyError):

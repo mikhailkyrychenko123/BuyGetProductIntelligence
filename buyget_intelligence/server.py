@@ -230,6 +230,18 @@ def enabled_catalogs(settings):
     return [value for value in approved if value not in disabled]
 
 
+def shared_rakuten_feeds():
+    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
+        catalog.row_factory = sqlite3.Row
+        return [dict(row) for row in catalog.execute("""SELECT p.merchant_id AS mid, p.name,
+            COUNT(i.item_id) AS products, MAX(i.source_updated_at) AS updated
+            FROM active_partners p JOIN storefront_items i
+              ON i.network=p.network AND i.merchant_id=p.merchant_id
+            WHERE p.network='rakuten' AND p.advertiser_status='active'
+              AND i.kind='product' AND i.source='product-catalog'
+            GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""")]
+
+
 def tracking_url(network, value):
     if not value.isascii() or re.search(r"[\x00-\x20\x7f]", value):
         return ""
@@ -1288,7 +1300,26 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(403, {"error": "Open the BuyGet console to make changes."})
                     body = self.read_json()
                     action = body.get("action")
-                    if action == "sync":
+                    if action in ("shared-seen", "shared-add"):
+                        mid = body.get("mid")
+                        if not any(feed["mid"] == mid for feed in shared_rakuten_feeds()):
+                            raise ValueError("This shared feed is no longer available.")
+                        db.execute("BEGIN IMMEDIATE")
+                        current = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()[0])
+                        if current.get("offer_source", "shared") != "shared":
+                            raise ValueError("Select Shared BuyGet feeds as the active source first.")
+                        db.execute("INSERT OR IGNORE INTO shared_feed_seen(site_id, mid) VALUES (?, ?)", (target, mid))
+                        if action == "shared-add":
+                            key = f"rakuten:{mid}"
+                            merchants = list(dict.fromkeys(value if ":" in value else f"rakuten:{value}"
+                                                           for value in current["merchants"]))
+                            if key not in merchants:
+                                merchants.append(key)
+                            disabled = [value for value in current.get("disabled_partners", []) if value != key]
+                            db.execute("""UPDATE sites SET settings=json_set(settings, '$.merchants', json(?),
+                                '$.disabled_partners', json(?)) WHERE site_id=?""",
+                                (json.dumps(merchants), json.dumps(disabled), target))
+                    elif action == "sync":
                         sid = body.get("sid")
                         sid = sid.strip() if isinstance(sid, str) else ""
                         if not re.fullmatch(r"[0-9]{1,20}", sid):
@@ -1326,19 +1357,14 @@ class Handler(BaseHTTPRequestHandler):
                 if path is not None and path.resolve() == CATALOG.resolve():
                     path = None
                 complete, relationships = unpack_relationships(partners)
-                shared_feeds = []
-                shared_mids = [key.split(":", 1)[1] for key in enabled_catalogs(store_settings) if key.startswith("rakuten:")]
-                if shared_mids:
-                    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
-                        catalog.row_factory = sqlite3.Row
-                        shared_feeds = [dict(feed) for feed in catalog.execute("""SELECT p.merchant_id AS mid,p.name,
-                            COUNT(i.item_id) AS products, MAX(i.source_updated_at) AS updated
-                            FROM active_partners p LEFT JOIN storefront_items i
-                            ON i.network=p.network AND i.merchant_id=p.merchant_id AND i.kind='product'
-                            AND i.source='product-catalog'
-                            WHERE p.network='rakuten' AND p.advertiser_status='active'
-                            AND p.merchant_id IN (SELECT value FROM json_each(?))
-                            GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""", (json.dumps(shared_mids),))]
+                enabled = set(enabled_catalogs(store_settings))
+                assigned = {value.removeprefix("rakuten:") for value in store_settings["merchants"]}
+                seen = {row[0] for row in db.execute("SELECT mid FROM shared_feed_seen WHERE site_id=?", (target,))}
+                shared_feeds = [
+                    {**feed, "enabled": f"rakuten:{feed['mid']}" in enabled,
+                     "new": feed["mid"] not in seen and feed["mid"] not in assigned}
+                    for feed in shared_rakuten_feeds()
+                ]
                 return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete,
                                           "offer_source": store_settings.get("offer_source", "shared"),
                                           "sftp_configured": path is not None, "feeds": feed_dates(path),

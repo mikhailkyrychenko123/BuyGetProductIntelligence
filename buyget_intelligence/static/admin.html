@@ -20,7 +20,10 @@
       <a class="landing-mobile-link" href="https://basturma.kiev.ua/">Basturma portfolio</a>
       <a class="landing-signin" href="admin">Sign in</a>
     </nav>
-    <a class="workspace-demo" href="demo">Storefront demo <span aria-hidden="true">↗</span></a>
+    <nav class="workspace-links" aria-label="BuyGet links">
+      <a class="workspace-demo" href="https://basturma.kiev.ua/buyget/" target="_blank" rel="noopener noreferrer">BuyGet homepage <span aria-hidden="true">↗</span></a>
+      <a class="workspace-demo" href="demo">Storefront demo <span aria-hidden="true">↗</span></a>
+    </nav>
   </header>
   <main>
     <div id="buygetLoading" class="buyget-loading" role="status" hidden><span class="buyget-loading-mark" aria-hidden="true"></span><span id="buygetLoadingText">Loading workspace…</span></div>
@@ -237,7 +240,7 @@
         <label>Channel Bearer token<input name="token" type="password" autocomplete="new-password" spellcheck="false" required aria-describedby="rakutenCredentialHelp"></label>
         <p class="field-help"><a href="https://developers.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Open Developer Portal ↗</a> · <a href="https://developers.rakutenadvertising.com/guides/access_tokens" target="_blank" rel="noopener noreferrer">Token instructions with screenshots ↗</a></p>
         <div class="credential-sketch" aria-label="Illustrated path to the API token"><span>Developer Portal</span><span aria-hidden="true">→</span><span>Applications</span><strong>Generate Token</strong></div>
-        <p class="field-help">Rakuten’s temporary API access token is valid for 60 minutes. Paste the access token from Generate Token. BuyGet clears it after a successful sync.</p>
+        <p class="field-help">Rakuten’s temporary API access token is valid for 60 minutes. It remains in this form until you reload or close the page and is not saved to BuyGet.</p>
         <button>Sync partnership statuses</button>
       </form>
       <details id="rakutenCredentialHelp"><summary>Where do I find these?</summary>
@@ -248,7 +251,7 @@
         </ol>
         <p>Full catalog access is separate. Follow the <a href="https://pubhelp.rakutenadvertising.com/hc/en-us/articles/4412243602189-Product-Catalog-Overview" target="_blank" rel="noopener noreferrer">Product Catalog setup guide ↗</a>. The BuyGet operator provisions the channel’s isolated SFTP catalog after approval.</p>
       </details>
-      <p id="rakutenWorkspaceStatus" role="status"></p>
+      <p id="rakutenWorkspaceStatus" class="sync-feedback" role="status" aria-live="polite"></p>
       <p id="rakutenFeedStatus" class="field-help"></p>
       <button type="button" id="rakutenSwitch" disabled>Review switch to own feeds</button>
       </section>
@@ -472,7 +475,7 @@
         </section>
         <details id="partnerRefreshPanel">
           <summary>Refresh Rakuten data</summary>
-          <p class="field-help">Product Search updates matching prices and any available stock status. Import full Product Catalog snapshots separately to refresh the full assortment. Link Locator refreshes text links and banners.</p>
+          <p class="field-help">Each refresh runs only when you press its button. Partnerships replaces the saved active advertiser list and reports additions and removals. Product Search updates matching prices and availability; Link Locator updates text links and banners. SFTP imports newer full Product Catalog snapshots.</p>
           <form id="partnerRefreshForm">
             <label>Data source<select name="action">
               <option value="products">Product Search · prices and availability</option>
@@ -483,7 +486,7 @@
             <label>Temporary BuyGet channel token<input name="token" type="password" autocomplete="off" required minlength="10" maxlength="4096"></label>
             <button id="startPartnerRefresh">Start refresh</button>
           </form>
-          <p id="partnerRefreshStatus" role="status"></p>
+          <p id="partnerRefreshStatus" class="refresh-status" role="status" aria-live="polite"></p>
           <button id="syncRakutenSftp" type="button" disabled>Check and import SFTP feeds</button>
           <p id="sftpSetupStatus" class="field-help"></p>
           <div id="sftpFeedResults"></div>

@@ -85,6 +85,21 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .workspace-panel #connectionResult[data-state="needs-attention"] { background: #f7ecd6; color: #5c4019; }
 .field-help { font-size: .86rem; color: #536359; }
 .catalog-filter { max-width: 18rem; }
+.refresh-status { min-height: 1.5rem; margin: .7rem 0; }
+.refresh-status:not(:empty) { padding: .6rem .75rem; border-radius: .6rem; font-weight: 650; }
+.refresh-status[data-state="running"] { display: flex; align-items: center; gap: .55rem; color: #23563e; font-weight: 650; }
+.refresh-status[data-state="complete"] { background: #e6f4df; color: #1c5636; }
+.refresh-status[data-state="partial"] { background: #fff2d6; color: #644716; }
+.refresh-status[data-state="error"] { background: #fde7e3; color: #8a2c20; }
+.refresh-status[data-state="running"]::before { content: ""; width: .9rem; height: .9rem; flex: 0 0 .9rem; border: 2px solid #c8d9ce; border-top-color: #23563e; border-radius: 50%; animation: refresh-spin .75s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+.sync-feedback { margin-block: .7rem; padding: .65rem .8rem; border-radius: .6rem; font-weight: 650; }
+.sync-feedback:empty { display: none; }
+.sync-feedback[data-state="running"] { display: flex; align-items: center; gap: .55rem; background: #fff6e5; color: #694a12; }
+.sync-feedback[data-state="running"]::before { content: ""; width: .9rem; height: .9rem; flex: 0 0 .9rem; border: 2px solid #e8d6ae; border-top-color: #8a5a05; border-radius: 50%; animation: refresh-spin .75s linear infinite; }
+.sync-feedback[data-state="success"] { background: #e6f4df; color: #1c5636; }
+.sync-feedback[data-state="partial"] { background: #fff2d6; color: #644716; }
+.sync-feedback[data-state="error"] { background: #fde7e3; color: #8a2c20; }
 .catalog-partner-link { padding: .3rem .5rem; border: 0; background: #ecf3e9; color: #164932; font-weight: 650; text-align: left; }
 #partnerItems { margin-block: 1rem 1.5rem; padding: clamp(.75rem, 2.5vw, 1.35rem); border-radius: .95rem; background: #f2f6f0; }
 #partnerItems h3 { margin-top: 0; }
@@ -111,6 +126,8 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .console { background: #fcf7f2; color: #24201c; }
 .console > header { background: #fff9f0; color: #24201c; border-bottom: 1px solid #e7dfd7; }
 .console > header a { color: #24201c; }
+.workspace-links { display: flex; align-items: center; flex-wrap: wrap; gap: .9rem; }
+.workspace-links a { white-space: nowrap; }
 .console .brand img { object-fit: contain; border-radius: .6rem; }
 .console .console-hero { background: #28221b; color: #fff9f0; }
 .console #signIn { background: #ffc04a; color: #24201c; border-color: #956719; }
@@ -214,6 +231,7 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 #occasionDefaultOptions label, .occasion-draft-matches article { margin: 0; padding: .5rem; background: #fff5e2; border-radius: .45rem; }
 .occasion-draft-matches p { margin: .15rem 0; }
 .rakuten-source-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0; }
+.new-shared-feed { background: #ffe4ab; border-color: #a47633; color: #332414; font-weight: 700; }
 .rakuten-source-tabs button[aria-pressed="true"] { background: #ffe4ab; border-color: #a47633; color: #332414; }
 .credential-sketch { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; margin: 0 0 .85rem;
   padding: .45rem .65rem; border: 1px dashed #dac39e; background: #fff6e5; border-radius: .65rem; color: #543b1b; font-size: .83rem; }
@@ -224,6 +242,7 @@ td, th { text-align: left; padding: 6px; border-bottom: 1px solid #dbe6e2; }
 .public-landing:not(.workspace-open) .landing-only { display: block; }
 .public-landing:not(.workspace-open) .landing-hero { display: grid; }
 .public-landing:not(.workspace-open) .workspace-demo,
+.public-landing:not(.workspace-open) .workspace-links,
 .public-landing:not(.workspace-open) .console-hero,
 .public-landing:not(.workspace-open) #signInStatus { display: none; }
 .public-landing:not(.workspace-open) #landingNav { display: flex; align-items: center; gap: .85rem clamp(1rem, 2.9vw, 2.35rem); flex-wrap: wrap; }

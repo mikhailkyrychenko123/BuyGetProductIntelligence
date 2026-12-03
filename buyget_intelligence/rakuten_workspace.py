@@ -18,6 +18,9 @@ from urllib.error import HTTPError, URLError
 
 
 def init_workspace(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS shared_feed_seen (
+        site_id TEXT NOT NULL, mid TEXT NOT NULL, PRIMARY KEY (site_id, mid)
+    )""")
     db.execute("""CREATE TABLE IF NOT EXISTS rakuten_workspaces (
         site_id TEXT PRIMARY KEY, sid TEXT NOT NULL, partners TEXT NOT NULL, queued TEXT NOT NULL
     )""")

@@ -4,6 +4,8 @@ const byId = (name) => document.getElementById(name);
 const form = byId("settings");
 const field = (name) => form.elements.namedItem(name);
 const appRoot = new URL(".", document.currentScript.src);
+const credentialStorageKey = "buyget.console.credential";
+try { byId("adminToken").value = localStorage.getItem(credentialStorageKey) || ""; } catch { /* Storage may be disabled. */ }
 let sites = [];
 let profile;
 let partnerCatalogs = [];
@@ -377,6 +379,7 @@ ${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}"
 
 async function load(id) {
   profile = await admin("profile");
+  try { localStorage.setItem(credentialStorageKey, byId("adminToken").value.trim()); } catch { /* Keep the current page session. */ }
   if (!occasionLibrary) occasionLibrary = await admin("occasion-options");
   const merchant = profile.role === "merchant";
   byId("operatorSecurity").hidden = merchant;
@@ -976,6 +979,9 @@ async function loadRakutenWorkspace() {
   const sameStore = Boolean(site && rakutenWorkspace && rakutenWorkspaceSite === site);
   if (!sameStore) {
     rakutenWorkspace = null;
+    const feedback = byId("rakutenWorkspaceStatus");
+    feedback.textContent = "";
+    delete feedback.dataset.state;
     byId("rakutenActiveSource").textContent = site ? "Loading offer source…" : "Select a saved store first.";
     byId("sharedRakutenRows").replaceChildren();
     byId("useSharedRakuten").hidden = true;
@@ -1008,8 +1014,8 @@ async function loadRakutenWorkspace() {
     byId("useSharedRakuten").hidden = !isOwn;
     byId("rakutenSwitch").disabled = isOwn || !data.sftp_configured || !eligible;
     byId("rakutenFeedStatus").textContent = data.sftp_configured
-      ? "Private feed catalog connected. Imports are shown separately from partnership status."
-      : "A private SFTP catalog can be connected by the BuyGet operator.";
+      ? "Your private feed catalog is connected. After import, you can review the switch to your own feeds here."
+      : "Switching becomes available after a private SFTP catalog for this store and SID is connected and imported by the BuyGet operator.";
     if (!sameStore || !byId("rakutenChannel").elements.sid.value) byId("rakutenChannel").elements.sid.value = data.sid;
     const filter = byId("rakutenFilter");
     const hasRelationships = Boolean(data.sid) && (data.relationships_complete || Object.keys(data.partners).length > 0);
@@ -1047,9 +1053,40 @@ function renderSharedRakuten() {
   const query = byId("sharedRakutenSearch").value.trim().toLowerCase();
   const feeds = (rakutenWorkspace?.shared_feeds || []).filter((row) => `${row.name} ${row.mid}`.toLowerCase().includes(query));
   if (!feeds.length) { output.textContent = "No shared feeds match."; return; }
-  output.replaceChildren(table(["Advertiser", "MID", "Snapshot products", "Latest snapshot"], feeds.map(
-    (row) => [row.name, row.mid, row.products, row.updated || "—"]
-  )));
+  const list = table(["Advertiser", "MID", "Snapshot products", "Latest snapshot", "Status"], feeds.map(
+    (row) => [row.name, row.mid, row.products, row.updated || "—", row.enabled ? "Connected" : ""]
+  ));
+  const site = rakutenSite();
+  feeds.forEach((feed, index) => {
+    const row = list.tBodies[0].rows[index];
+    const addAction = (cell, label, action) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await admin(rakutenEndpoint(site), {action, mid: feed.mid});
+          if (site !== rakutenSite()) return;
+          await loadRakutenWorkspace();
+          if (action === "shared-add" && profile?.role === "merchant") await loadMerchantCatalogs(site);
+        } catch (error) {
+          showError(error);
+        } finally {
+          button.disabled = false;
+        }
+      });
+      cell.append(button);
+    };
+    if (rakutenWorkspace.offer_source !== "shared") return;
+    if (feed.new) {
+      row.cells[0].replaceChildren();
+      addAction(row.cells[0], `${feed.name} · New`, "shared-seen");
+      row.cells[0].firstChild.classList.add("new-shared-feed");
+    }
+    if (!feed.enabled) addAction(row.cells[4], "Add feed", "shared-add");
+  });
+  output.replaceChildren(list);
 }
 byId("sharedRakutenSearch").addEventListener("input", renderSharedRakuten);
 
@@ -1168,16 +1205,23 @@ byId("rakutenChannel").addEventListener("submit", async (event) => {
   const button = event.submitter;
   button.disabled = true;
   const status = byId("rakutenWorkspaceStatus");
+  status.dataset.state = "running";
   status.textContent = "Reading Rakuten partnership statuses…";
   try {
     await admin(rakutenEndpoint(site), {action: "sync", ...body});
     if (site === rakutenSite()) {
-      if (form.elements.token.value === body.token) form.elements.token.value = "";
-      status.textContent = "Rakuten partnership statuses updated.";
       await loadRakutenWorkspace();
+      const records = Object.values(rakutenWorkspace?.partners || {});
+      const active = records.filter((row) => row.status === "active").length;
+      const pending = records.filter((row) => row.status === "pending").length;
+      status.dataset.state = rakutenWorkspace?.relationships_complete ? "success" : "partial";
+      status.textContent = `${rakutenWorkspace?.relationships_complete ? "Success" : "Partial result"} · Saved ${records.length} partnerships: ${active} active, ${pending} pending.`;
     }
   } catch (error) {
-    if (site === rakutenSite()) status.textContent = error.message;
+    if (site === rakutenSite()) {
+      status.dataset.state = "error";
+      status.textContent = `Sync failed · ${error.message}`;
+    }
   } finally { button.disabled = false; }
 });
 
@@ -1604,12 +1648,14 @@ byId("operatorPasswordForm").addEventListener("submit", async (event) => {
   try {
     await admin("operator-password", {password});
     byId("adminToken").value = password;
+    try { localStorage.setItem(credentialStorageKey, password); } catch { /* Keep the current page session. */ }
     passwordForm.reset();
     status.textContent = "Password changed. Use the new password next time you sign in.";
   } catch (error) { status.textContent = error.message; }
   finally { event.submitter.disabled = false; }
 });
 byId("signOut").addEventListener("click", () => {
+  try { localStorage.removeItem(credentialStorageKey); } catch { /* The page will still clear the key. */ }
   byId("adminToken").value = "";
   location.reload();
 });
@@ -2083,6 +2129,7 @@ function renderRefreshStatus(result) {
   const button = byId("startPartnerRefresh");
   button.disabled = !result.available || result.status === "running";
   const status = byId("partnerRefreshStatus");
+  status.dataset.state = result.status || "idle";
   byId("syncRakutenSftp").disabled = !result.sftp_configured || result.status === "running";
   byId("sftpSetupStatus").textContent = result.sftp_configured ? "" : "SFTP requires server setup.";
   const feeds = byId("sftpFeedResults");
@@ -2091,12 +2138,32 @@ function renderRefreshStatus(result) {
     result.feeds.map((feed) => [feed.feed, feed.status, feed.products ?? "—"])));
   if (!result.available) status.textContent = "The Rakuten catalog worker is unavailable on this server.";
   else if (result.status === "idle") status.textContent = "";
-  else if (result.status === "running") status.textContent = "Refreshing Rakuten data. You can use the rest of the console while this runs.";
+  else if (result.status === "running") {
+    const mid = result.mid ? ` · MID ${result.mid}` : "";
+    const task = {
+      partnerships: "Partnerships · comparing the full active advertiser list with the saved list",
+      products: "Product Search · updating matching products, prices and availability",
+      creatives: "Link Locator · updating text links and banners",
+      sftp: "SFTP · checking feed files and importing newer snapshots",
+    }[result.action] || "Refreshing Rakuten data";
+    const elapsed = result.started_at ? ` · ${Math.max(1, Math.floor(Date.now() / 1000 - result.started_at))} sec` : "";
+    status.textContent = `${task}${mid}${elapsed}. Saved catalog data stays available while this runs.`;
+  }
   else if (result.status === "error") status.textContent = result.error;
   else {
     const unit = {products: "reported matches", creatives: "text links and banners", partnerships: "active advertisers",
       sftp: "imported feeds"}[result.action];
-    status.textContent = `${result.status === "partial" ? "Partial refresh" : "Refresh complete"} · ${result.count} ${unit}${result.pages ? ` · ${result.pages} pages` : ""}`;
+    if (result.action === "partnerships") {
+      const added = result.added || [];
+      const removed = result.removed || [];
+      const changed = [
+        added.length ? `Added: ${added.map((row) => `${row.name} (MID ${row.mid})`).join(", ")}` : "No new advertisers",
+        removed.length ? `Removed: ${removed.map((row) => `${row.name} (MID ${row.mid})`).join(", ")}` : "No advertisers removed",
+      ].join(" · ");
+      status.textContent = `${result.status === "partial" ? "Partial refresh" : "Refresh complete"} · ${result.count} active${result.total ? ` of ${result.total}` : ""} · ${changed}`;
+    } else {
+      status.textContent = `${result.status === "partial" ? "Partial refresh" : "Refresh complete"} · ${result.count} ${unit}${result.pages ? ` · ${result.pages} pages` : ""}`;
+    }
   }
 }
 async function readRefreshStatus() {
@@ -2137,7 +2204,6 @@ refreshForm.elements.namedItem("action").addEventListener("change", (event) => {
 refreshForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const body = Object.fromEntries(new FormData(refreshForm));
-  refreshForm.elements.namedItem("token").value = "";
   if (body.action === "partnerships" && !window.confirm("Replace active Rakuten partnerships with those for this BuyGet channel token?")) return;
   event.submitter.disabled = true;
   try {
@@ -2337,7 +2403,9 @@ function showLandingSlide(index) {
 byId("landingPrevious").addEventListener("click", () => showLandingSlide(landingIndex - 1));
 byId("landingNext").addEventListener("click", () => showLandingSlide(landingIndex + 1));
 for (const dot of landingDots) dot.addEventListener("click", () => showLandingSlide(Number(dot.dataset.landingIndex)));
-if (!document.body.classList.contains("public-landing") || byId("adminToken").value) load().catch(() => {});
+if (!document.body.classList.contains("public-landing")) {
+  load().catch((error) => { byId("signInStatus").textContent = error.message; });
+}
 const layoutDemo = byId("landingLayoutDemo");
 const registrationPlatform = byId("registerForm").elements.namedItem("platform");
 const registrationShopifyHelp = byId("registrationShopifyHelp");
