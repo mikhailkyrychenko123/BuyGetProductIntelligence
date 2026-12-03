@@ -595,7 +595,7 @@
     section.setAttribute("aria-label", "Partner offers");
     const list = element("ul");
     list.className = comparison ? "buyget-offer-grid buyget-comparison" : "buyget-offer-grid";
-    const offersPerPage = comparison ? 2 : 4;
+    const offersPerPage = comparison ? 2 : settings.offer_columns;
     let page = 0;
     const pages = Math.ceil(items.length / offersPerPage);
     const previous = element("button", "‹");
@@ -648,6 +648,11 @@
     ensureWidgetStyles();
     const panel = element("section");
     panel.className = "buyget-widget buyget-storefront";
+    panel.dataset.platform = settings.platform;
+    for (const [key, value] of Object.entries(settings.widget_appearance || {})) {
+      panel.style.setProperty("--buyget-style-" + key.replaceAll("_", "-"), typeof value === "number" ? value + "px" : value);
+    }
+    panel.style.setProperty("--buyget-offer-columns", String(settings.offer_columns));
     const heading = element("div");
     heading.className = "buyget-widget-heading";
     heading.append(element("h2", result.bundle?.title || "Complete your set"), element("p", result.preview
@@ -743,7 +748,7 @@
     if (declared?.dataset.buygetProductId === "PRODUCT_ID") return null;
     if (declared?.dataset.buygetProductId) return {
       id: declared.dataset.buygetProductId, title: declared.dataset.buygetProductTitle || document.querySelector("h1")?.textContent,
-      image: declared.dataset.buygetProductImage,
+      image: storefrontProductImage(declared.dataset.buygetProductImage),
       price: declared.dataset.buygetProductPrice || document.querySelector('meta[property="product:price:amount"]')?.content,
       currency: declared.dataset.buygetProductCurrency || document.querySelector('meta[property="product:price:currency"]')?.content,
       url: declared.dataset.buygetProductUrl, checkoutUrl: declared.dataset.buygetCheckoutUrl,
@@ -769,6 +774,18 @@
       } catch { /* Invalid markup on this page. */ }
     }
     return null;
+  }
+
+  function storefrontProductImage(value) {
+    const candidates = [value, document.querySelector('meta[property="og:image"]')?.content];
+    for (const candidate of candidates) {
+      if (!candidate || /^(?:IMAGE_URL|PRICE|CURRENCY)$/.test(candidate)) continue;
+      try {
+        const image = safeImage(new URL(candidate, location.href).href);
+        if (image) return image;
+      } catch { /* Try the next product image source. */ }
+    }
+    return "";
   }
 
   async function setProduct(value, pageChanged = false) {
@@ -846,7 +863,8 @@
   }
 
   const ready = api("config", {page: location.pathname}).then(async (config) => {
-    settings = config;
+    const defaultColumns = config.platform === "shopify" ? 2 : 4;
+    settings = {...config, offer_columns: [1, 2, 3, 4].includes(config.offer_columns) ? config.offer_columns : defaultColumns};
     if (["carousel", "comparison", "bundle"].includes(script.dataset.previewLayout)) {
       settings = {...settings, layout: script.dataset.previewLayout};
     }

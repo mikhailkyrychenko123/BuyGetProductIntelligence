@@ -299,6 +299,7 @@ async function select() {
     mode.textContent = {paused: "Widget paused", preview: "Test mode", live: "Published"}[state];
   }
   form.reset();
+  loadWidgetAppearance(site?.widget_appearance || {});
   const savedOccasions = site?.selected_scenarios;
   selectedOccasions = Array.isArray(savedOccasions) ? new Set(savedOccasions)
     : site && occasionLibrary ? new Set(occasionLibrary.legacy_defaults) : null;
@@ -333,6 +334,7 @@ async function select() {
     field("merchant_paused").checked = site.merchant_paused === true;
     field("analytics_enabled").checked = site.analytics_enabled !== false;
     field("layout").value = site.layout || "carousel";
+    field("offer_columns").value = String(site.offer_columns || 0);
     field("market").value = site.market || "";
     field("scenarios_enabled").checked = site.scenarios_enabled !== false;
     field("saved_panel").value = site.saved_panel || "auto";
@@ -594,13 +596,42 @@ byId("occasionOverview").addEventListener("toggle", async (event) => {
   } catch (error) { output.textContent = error.message; }
 });
 
+const widgetAppearanceInputs = [...document.querySelectorAll("[data-widget-style]")];
+function loadWidgetAppearance(value) {
+  for (const input of widgetAppearanceInputs) input.value = value[input.dataset.widgetStyle] ?? input.defaultValue;
+  byId("useWidgetAppearance").checked = Object.keys(value).length > 0;
+  byId("transparentWidgetBackground").checked = !value.background;
+  byId("widgetAppearanceFields").disabled = !byId("useWidgetAppearance").checked;
+}
+function widgetAppearance() {
+  if (!byId("useWidgetAppearance").checked) return {};
+  return Object.fromEntries(widgetAppearanceInputs
+    .filter(input => input.value && (input.dataset.widgetStyle !== "background" || !byId("transparentWidgetBackground").checked))
+    .map(input => [input.dataset.widgetStyle, input.type === "number" ? Number(input.value) : input.value]));
+}
 function renderStorefrontPreview() {
   const preview = byId("storefrontPreview");
+  const appearance = widgetAppearance();
+  for (const input of widgetAppearanceInputs) {
+    const key = input.dataset.widgetStyle;
+    const variable = "--buyget-style-" + key.replaceAll("_", "-");
+    if (appearance[key] == null) preview.style.removeProperty(variable);
+    else preview.style.setProperty(variable, input.type === "number" ? appearance[key] + "px" : appearance[key]);
+  }
   const layout = field("layout").value;
+  const columns = Number(field("offer_columns").value) || (field("platform").value === "shopify" ? 2 : 4);
+  const configurable = layout === "carousel" || layout === "bundle";
+  byId("offerColumnsField").hidden = !configurable;
+  byId("offerColumnsHelp").hidden = !configurable;
+  byId("previewLinksHelp").hidden = !field("preview").checked;
+  preview.style.setProperty("--preview-columns", String(columns));
+  [...preview.querySelectorAll(".preview-items > span")].forEach((item, index) => {
+    item.hidden = layout === "carousel" && index >= (preview.dataset.device === "mobile" ? Math.min(2, columns) : columns);
+  });
   const scenario = field("scenarios_enabled").checked;
   const saved = field("saved_panel").value;
   const mobile = preview.dataset.device === "mobile";
-  const labels = {carousel: "Carousel · 4 per slide", comparison: "Compact comparison · 2 per page",
+  const labels = {carousel: `Carousel · up to ${columns} per slide`, comparison: "Compact comparison · 2 per page",
     bundle: "Complete the set", strip: "Style it with · 2 picks"};
   preview.dataset.layout = layout;
   byId("previewOfferLabel").textContent = labels[layout] || labels.carousel;
@@ -612,7 +643,17 @@ function renderStorefrontPreview() {
     : "Saved finds can open once after a save when there is room beside the purchase button.";
   byId("previewDescription").textContent = `${labels[layout] || labels.carousel}. ${scenario ? "Occasion menu visible." : "Occasion menu hidden."} ${explanation}`;
 }
-for (const name of ["layout", "scenarios_enabled", "saved_panel"]) field(name).addEventListener("change", renderStorefrontPreview);
+for (const name of ["layout", "offer_columns", "platform", "preview", "scenarios_enabled", "saved_panel"]) field(name).addEventListener("change", renderStorefrontPreview);
+byId("useWidgetAppearance").addEventListener("change", (event) => {
+  byId("widgetAppearanceFields").disabled = !event.currentTarget.checked;
+  renderStorefrontPreview();
+});
+byId("widgetAppearanceFields").addEventListener("input", renderStorefrontPreview);
+byId("resetWidgetAppearance").addEventListener("click", () => {
+  loadWidgetAppearance({});
+  renderStorefrontPreview();
+  byId("useWidgetAppearance").focus();
+});
 for (const button of document.querySelectorAll("[data-preview-device]")) {
   button.addEventListener("click", () => {
     byId("storefrontPreview").dataset.device = button.dataset.previewDevice;
@@ -786,8 +827,15 @@ async function loadConnectedProducts() {
     image.alt = "";
     image.loading = "lazy";
     image.referrerPolicy = "no-referrer";
+    const thumbnail = document.createElement("div");
+    thumbnail.className = "connected-product-thumbnail";
+    const fallback = document.createElement("span");
+    fallback.textContent = "No image yet";
+    fallback.hidden = Boolean(product.image);
+    image.addEventListener("error", () => { image.hidden = true; fallback.hidden = false; });
     if (product.image) image.src = product.image;
     else image.hidden = true;
+    thumbnail.append(image, fallback);
     const detail = document.createElement("div");
     const title = document.createElement(product.url ? "a" : "strong");
     title.textContent = product.title || product.product_id;
@@ -820,7 +868,25 @@ async function loadConnectedProducts() {
     detail.append(summary);
     const status = document.createElement("p");
     status.setAttribute("role", "status");
-    card.append(image, detail, button, status);
+    const actions = document.createElement("div");
+    actions.className = "connected-product-actions";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "connected-product-remove";
+    remove.textContent = "Remove product";
+    remove.addEventListener("click", async () => {
+      if (!window.confirm(`Remove ${title.textContent} from BuyGet?`)) return;
+      remove.disabled = button.disabled = true;
+      try {
+        await admin(endpoint, {action: "remove", product_id: product.product_id});
+        if (byId("sites").value !== site) return;
+        if (customPageStore?.site_id === site) await selectProductPageRows(customPageStore);
+        await loadConnectedProducts();
+      } catch (error) { status.textContent = error.message; }
+      finally { remove.disabled = button.disabled = false; }
+    });
+    actions.append(button, remove);
+    card.append(thumbnail, detail, actions, status);
     card.addEventListener("submit", async (event) => {
       event.preventDefault();
       button.disabled = true;
@@ -1979,6 +2045,7 @@ form.addEventListener("submit", async (event) => {
   event.submitter.disabled = true;
   try {
     const body = Object.fromEntries(new FormData(form));
+    body.widget_appearance = widgetAppearance();
     body.site_id = field("site_id").value;
     body.merchants = (body.merchants || "").split(",").map((mid) => mid.trim()).filter(Boolean);
     body.rules = JSON.parse(body.rules);
@@ -2115,43 +2182,85 @@ for (const dot of landingDots) dot.addEventListener("click", () => showLandingSl
 if (!document.body.classList.contains("public-landing") || byId("adminToken").value) load().catch(() => {});
 const layoutDemo = byId("landingLayoutDemo");
 const registrationPlatform = byId("registerForm").elements.namedItem("platform");
+const registrationShopifyHelp = byId("registrationShopifyHelp");
+const shopifyGuide = byId("shopify-guide");
+function showShopifyGuide(open) {
+  shopifyGuide.hidden = !open;
+  registrationShopifyHelp.setAttribute("aria-expanded", String(open));
+}
 function updateRegistrationGuide() {
-  byId("registrationShopifyHelp").hidden = registrationPlatform.value !== "shopify";
+  registrationShopifyHelp.hidden = registrationPlatform.value !== "shopify";
+  if (registrationShopifyHelp.hidden) showShopifyGuide(false);
 }
 registrationPlatform.addEventListener("change", updateRegistrationGuide);
+registrationShopifyHelp.addEventListener("click", (event) => {
+  event.preventDefault();
+  showShopifyGuide(true);
+  shopifyGuide.scrollIntoView({block: "start"});
+});
+if (location.hash === "#shopify-guide") {
+  registrationPlatform.value = "shopify";
+  showShopifyGuide(true);
+  requestAnimationFrame(() => shopifyGuide.scrollIntoView({block: "start"}));
+}
+byId("addShopifyStore").addEventListener("click", (event) => {
+  event.preventDefault();
+  registrationPlatform.value = "shopify";
+  updateRegistrationGuide();
+  showShopifyGuide(false);
+  if (location.hash === "#shopify-guide") history.replaceState(null, "", "#registration");
+  byId("registration").scrollIntoView({
+    behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: "start",
+  });
+  byId("registerForm").elements.namedItem("origin").focus({preventScroll: true});
+});
 updateRegistrationGuide();
 const layoutChoices = [...layoutDemo.querySelectorAll("[data-layout-demo]")];
 const layoutSamples = [
-  ["🎁", "1800Flowers.com", "Giftcards.com", "50.00 USD"],
-  ["🍹", "GABA Black", "Sentia Spirits UK", "59.60 GBP"],
-  ["🪵", "Bullnose radiator shelf", "Skirting World", "14.59 GBP"],
-  ["🏠", "Wall panel moulding", "Walls Panels World", "9.79 GBP"],
-  ["💎", "Pearl stud earrings", "C.W. Sellors", "395.00 GBP"],
-  ["⌚", "Diamond dial watch", "W. Hamond", "11,000.00 GBP"],
+  ["flowers", "1800Flowers.com", "Giftcards.com", "50.00 USD"],
+  ["spirits", "GABA Black 2x 50cl (500ml)", "Sentia Spirits UK", "59.60 GBP"],
+  ["shelf", "Bullnose MDF Radiator Shelf", "Skirting World", "14.59 GBP"],
+  ["wall", "324 MDF Wall Panel Moulding", "Walls Panels World", "9.79 GBP"],
 ];
 const layoutModes = {
-  carousel: ["Explore partner picks", 4, true],
+  carousel: ["Complete your hoodie gift", 4, true],
   comparison: ["Compare partner offers", 2, true],
   bundle: ["Complete the set", 4, false],
   strip: ["Style it with", 2, false],
 };
 let layoutPage = 0;
+const layoutSaved = new Set();
 function renderLayoutDemo() {
   const [title, size, paged] = layoutModes[layoutDemo.dataset.layout];
-  const pageCount = paged ? Math.ceil(layoutSamples.length / size) : 1;
+  const occasion = byId("layoutDemoOccasion").value;
+  const samples = occasion === "home" ? layoutSamples.slice(2)
+    : occasion === "gift" ? layoutSamples.slice(0, 2) : layoutSamples;
+  const pageCount = paged ? Math.ceil(samples.length / size) : 1;
   byId("landingLayoutTitle").textContent = title;
-  byId("landingLayoutOffers").replaceChildren(...layoutSamples.slice(layoutPage * size, (layoutPage + 1) * size).map(([icon, name, retailer, price]) => {
+  byId("landingLayoutOffers").replaceChildren(...samples.slice(layoutPage * size, (layoutPage + 1) * size).map(([photo, name, retailer, price]) => {
     const card = document.createElement("li");
     const picture = document.createElement("span");
-    picture.className = "layout-demo-icon";
+    picture.className = "layout-demo-photo";
+    picture.dataset.photo = photo;
     picture.setAttribute("aria-hidden", "true");
-    picture.textContent = icon;
     const details = document.createElement("div");
     for (const [tag, value] of [["strong", name], ["small", retailer], ["span", price]]) {
       const item = document.createElement(tag);
       item.textContent = value;
       details.append(item);
     }
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "layout-demo-save";
+    save.textContent = layoutSaved.has(name) ? "Remove from collection" : "Save to collection";
+    save.addEventListener("click", () => {
+      if (layoutSaved.has(name)) layoutSaved.delete(name);
+      else layoutSaved.add(name);
+      renderLayoutDemo();
+      byId("landingLayoutOffers").querySelector(`[data-photo="${photo}"] + div button`)?.focus();
+    });
+    details.append(save);
     card.append(picture, details);
     return card;
   }));
@@ -2159,6 +2268,11 @@ function renderLayoutDemo() {
   byId("landingLayoutStatus").textContent = `Page ${layoutPage + 1} of ${pageCount}`;
   byId("landingLayoutPrevious").disabled = layoutPage === 0;
   byId("landingLayoutNext").disabled = layoutPage + 1 >= pageCount;
+  byId("landingLayoutSaved").replaceChildren(...[...(layoutSaved.size ? layoutSaved : ["No items saved yet."])].map(name => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  }));
 }
 for (const button of layoutChoices) button.addEventListener("click", () => {
   layoutDemo.dataset.layout = button.dataset.layoutDemo;
@@ -2166,6 +2280,7 @@ for (const button of layoutChoices) button.addEventListener("click", () => {
   for (const choice of layoutChoices) choice.setAttribute("aria-pressed", String(choice === button));
   renderLayoutDemo();
 });
+byId("layoutDemoOccasion").addEventListener("change", () => { layoutPage = 0; renderLayoutDemo(); });
 byId("landingLayoutPrevious").addEventListener("click", () => { layoutPage -= 1; renderLayoutDemo(); });
 byId("landingLayoutNext").addEventListener("click", () => { layoutPage += 1; renderLayoutDemo(); });
 renderLayoutDemo();

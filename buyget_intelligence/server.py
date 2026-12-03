@@ -141,6 +141,28 @@ def operator_password_matches(password, record):
     return bool(ADMIN_TOKEN) and hmac.compare_digest(password.encode(), ADMIN_TOKEN.encode())
 
 
+def clean_widget_appearance(value):
+    if not isinstance(value, dict):
+        raise ValueError("Invalid widget appearance")
+    result = {}
+    for key, bounds in {"heading_size": (12, 36), "text_size": (10, 22),
+                        "gap": (4, 28), "radius": (0, 24), "padding": (0, 32)}.items():
+        number = value.get(key)
+        if number is None:
+            continue
+        if type(number) is not int or not bounds[0] <= number <= bounds[1]:
+            raise ValueError("Widget size is outside the available range")
+        result[key] = number
+    for key in ("text", "muted", "accent", "card", "border", "button_background", "background"):
+        color = value.get(key)
+        if color is None:
+            continue
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("Choose valid widget colors")
+        result[key] = color
+    return result
+
+
 def clean_settings(body, extra_scenarios=()):
     origin = body.get("origin", "")
     parsed = urlsplit(origin)
@@ -152,6 +174,9 @@ def clean_settings(body, extra_scenarios=()):
     layout = body.get("layout", "carousel")
     if layout not in ("carousel", "comparison", "bundle", "strip"):
         raise ValueError("Choose a supported offer layout")
+    columns = body.get("offer_columns") or 0
+    if str(columns) not in ("0", "1", "2", "3", "4"):
+        raise ValueError("Choose between one and four columns, or use the platform default.")
     merchants = body.get("merchants", [])
     if not isinstance(merchants, list) or len(merchants) > 100 or any(not isinstance(mid, str) or not re.fullmatch(r"(?:(?:rakuten|cj):)?[0-9]{1,20}", mid) for mid in merchants):
         raise ValueError("Enter valid partner IDs")
@@ -185,7 +210,8 @@ def clean_settings(body, extra_scenarios=()):
         "limit": min(12, max(1, int(body.get("limit", 4)))),
         "merchants": merchants, "rules": rules, "default_rule": default_rule, "disabled_partners": list(dict.fromkeys(disabled)),
         "merchant_paused": body.get("merchant_paused") is True,
-        "analytics_enabled": body.get("analytics_enabled") is not False, "layout": layout,
+        "analytics_enabled": body.get("analytics_enabled") is not False, "layout": layout, "offer_columns": int(columns),
+        "widget_appearance": clean_widget_appearance(body.get("widget_appearance", {})),
         "scenarios_enabled": body.get("scenarios_enabled") is not False,
         "selected_scenarios": list(dict.fromkeys(selected)),
         "market": market.strip(),
@@ -732,7 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(connect()) as db, db:
                     db.execute("""INSERT INTO connected_products(site_id,product_id,title,url,image,price,currency,seen)
                         VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(site_id,product_id) DO UPDATE SET
-                        title=excluded.title,url=excluded.url,image=excluded.image,price=excluded.price,
+                        title=excluded.title,url=excluded.url,image=COALESCE(NULLIF(excluded.image,''),connected_products.image),price=excluded.price,
                         currency=excluded.currency,seen=excluded.seen""",
                         (site_id, product, title[:160] if isinstance(title, str) else "", product_url("url", True),
                          product_url("image"), price if isinstance(price, str) and MONEY.fullmatch(price) else "",
@@ -753,7 +779,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.command == "GET" and path.path == "/v1/config":
                 return self.respond(200, {**{key: settings[key] for key in ("platform", "mount")},
                                           "layout": settings.get("layout", "carousel"),
+                                          "offer_columns": settings.get("offer_columns", 0) or (2 if settings["platform"] == "shopify" else 4),
                                           "page_allowed": page_allowed,
+                                          "widget_appearance": settings.get("widget_appearance", {}),
                                           "scenarios_enabled": settings.get("scenarios_enabled", True),
                                           "saved_panel": settings.get("saved_panel", "auto"),
                                           "analytics_enabled": settings.get("analytics_enabled", True),
@@ -1120,6 +1148,20 @@ class Handler(BaseHTTPRequestHandler):
                         return self.respond(403, {"error": "Open the BuyGet console to make changes."})
                     body = self.read_json()
                     product = body.get("product_id")
+                    if body.get("action") == "remove":
+                        if not isinstance(product, str) or not PRODUCT_ID.fullmatch(product):
+                            raise ValueError("Invalid product ID")
+                        db.execute("BEGIN IMMEDIATE")
+                        row = db.execute("SELECT url FROM connected_products WHERE site_id=? AND product_id=?",
+                                         (target, product)).fetchone()
+                        if not row:
+                            return self.respond(404, {"error": "Product not found."})
+                        if row["url"]:
+                            page = urlsplit(row["url"]).path.rstrip("/") or "/"
+                            db.execute("DELETE FROM storefront_product_pages WHERE site_id=? AND path=?", (target, page))
+                        db.execute("DELETE FROM connected_products WHERE site_id=? AND product_id=?", (target, product))
+                        db.commit()
+                        return self.respond(200, {"removed": True})
                     if not isinstance(product, str) or not PRODUCT_ID.fullmatch(product) or any(
                         not isinstance(body.get(key), bool) for key in ("widget", "analytics")
                     ):
@@ -1468,7 +1510,7 @@ class Handler(BaseHTTPRequestHandler):
                     stored = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (scope,)).fetchone()["settings"])
                     settings = clean_settings({**stored, **{key: body[key] for key in
                         ("mount", "limit", "rules", "default_rule", "disabled_partners", "merchant_paused",
-                         "analytics_enabled", "layout", "scenarios_enabled", "saved_panel", "selected_scenarios", "market") if key in body}},
+                         "analytics_enabled", "layout", "offer_columns", "widget_appearance", "scenarios_enabled", "saved_panel", "selected_scenarios", "market") if key in body}},
                                               custom_occasions(db))
                     if stored.get("self_service"):
                         settings["self_service"] = True
