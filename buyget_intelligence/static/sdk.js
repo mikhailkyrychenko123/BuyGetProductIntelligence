@@ -879,14 +879,20 @@
     const detected = detectProduct();
     const challenge = new URL(location.href).searchParams.get("buyget_check");
     if (challenge && /^[A-Za-z0-9_-]{20,80}$/.test(challenge)) {
-      api("connection", {}, {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({challenge, mount_found: Boolean(mount), product_detected: Boolean(detected?.id),
-          product_id: detected?.id || ""})}).then(() => {
+      try {
+        const result = await api("connection", {page: location.pathname}, {method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({challenge, mount_found: Boolean(mount), product_detected: Boolean(detected?.id),
+            product_id: detected?.id || ""})});
         const current = new URL(location.href);
-        if (current.searchParams.get("buyget_check") !== challenge) return;
-        current.searchParams.delete("buyget_check");
-        history.replaceState(history.state, "", current);
-      }).catch(() => {});
+        if (current.searchParams.get("buyget_check") === challenge) {
+          current.searchParams.delete("buyget_check");
+          history.replaceState(history.state, "", current);
+        }
+        if (result.page_check && mount && detected?.id) {
+          settings = {...settings, ...await api("config", {page: location.pathname})};
+        }
+      } catch { /* A failed check should not interrupt an already connected storefront. */ }
     }
     if (settings.page_allowed === false) {
       setConsent(false);

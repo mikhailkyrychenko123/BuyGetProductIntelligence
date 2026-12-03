@@ -102,6 +102,11 @@ def initialize(base, demo_affiliates=True):
                 site_id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(site_id,path),
                 FOREIGN KEY(site_id) REFERENCES sites(site_id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS product_page_checks (
+                site_id TEXT NOT NULL, path TEXT NOT NULL, challenge_hash TEXT NOT NULL,
+                expires_at INTEGER NOT NULL, checked_at INTEGER, result TEXT,
+                PRIMARY KEY(site_id, path)
+            );
             CREATE TABLE IF NOT EXISTS connection_checks (
                 site_id TEXT PRIMARY KEY, challenge_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
                 checked_at INTEGER, result TEXT
@@ -772,7 +777,15 @@ class Handler(BaseHTTPRequestHandler):
                     page = query.get("page", [""])[0].rstrip("/") or "/"
                     with closing(connect()) as db:
                         page_allowed = bool(db.execute(
-                            "SELECT 1 FROM storefront_product_pages WHERE site_id=? AND path=?", (site_id, page)
+                            """SELECT 1 FROM storefront_product_pages AS pages
+                            LEFT JOIN product_page_checks AS checks ON checks.site_id=pages.site_id AND checks.path=pages.path
+                            WHERE pages.site_id=? AND pages.path=? AND (
+                                (json_extract(checks.result, '$.mount_found')=1 AND json_extract(checks.result, '$.product_detected')=1)
+                                OR (checks.site_id IS NULL AND EXISTS (
+                                    SELECT 1 FROM connected_products AS products WHERE products.site_id=pages.site_id
+                                    AND rtrim(products.url, '/')=rtrim(? || pages.path, '/')
+                                ))
+                            )""", (site_id, page, settings["origin"])
                         ).fetchone())
                 if path.path == "/v1/offers" and not page_allowed:
                     return self.respond(200, {"offers": [], "scenarios": []}, origin=cors)
@@ -852,8 +865,32 @@ class Handler(BaseHTTPRequestHandler):
                 product_id = body.get("product_id", "")
                 if result["product_detected"] and isinstance(product_id, str) and PRODUCT_ID.fullmatch(product_id):
                     result["product_id"] = product_id
+                if "product_id" not in result:
+                    result["product_detected"] = False
                 now = int(time.time())
+                digest = hashlib.sha256(challenge.encode()).hexdigest()
+                page = query.get("page", [""])[0].rstrip("/") or "/"
                 with closing(connect()) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    updated = db.execute("""UPDATE product_page_checks SET checked_at=?,result=?
+                        WHERE site_id=? AND path=? AND challenge_hash=? AND expires_at>=? AND checked_at IS NULL
+                        AND EXISTS (SELECT 1 FROM storefront_product_pages WHERE site_id=? AND path=?)""",
+                        (now, json.dumps(result), site_id, page, digest, now, site_id, page)).rowcount
+                    if updated:
+                        if result["mount_found"] and result["product_detected"]:
+                            db.execute("""INSERT INTO connection_checks(site_id,challenge_hash,expires_at,checked_at,result)
+                                VALUES (?,?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET
+                                challenge_hash=excluded.challenge_hash, expires_at=excluded.expires_at,
+                                checked_at=excluded.checked_at,result=excluded.result""",
+                                (site_id, digest, now, now, json.dumps(result)))
+                            stored = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (site_id,)).fetchone()[0])
+                            if (stored.get("publish_after_verification") and stored.get("enabled")
+                                    and not stored.get("merchant_paused") and not stored.get("operator_paused")):
+                                published = {**stored, "preview": False, "publish_after_verification": False}
+                                db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(published), site_id))
+                                operator_console.settings_audit(db, "", site_id, stored, published)
+                        db.commit()
+                        return self.respond(200, {"checked": True, "page_check": True}, origin=cors)
                     updated = db.execute("""UPDATE connection_checks SET checked_at=?,result=? WHERE site_id=?
                         AND challenge_hash=? AND expires_at>=? AND checked_at IS NULL""",
                         (now, json.dumps(result), site_id, hashlib.sha256(challenge.encode()).hexdigest(), now)).rowcount
@@ -960,7 +997,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("The shared storefront demo is required by BuyGet.")
                     if body.get("confirmation") != site:
                         raise ValueError("Enter the exact store ID to confirm deletion.")
-                    for table in ("events", "purchases", "merchant_access", "self_service_stores", "connection_checks", "storefront_product_pages",
+                    for table in ("events", "purchases", "merchant_access", "self_service_stores", "connection_checks", "storefront_product_pages", "product_page_checks",
                                   "connected_products", "rakuten_workspaces", "rakuten_report_rows", "sites"):
                         db.execute(f"DELETE FROM {table} WHERE site_id=?", (site,))
                     db.execute("DELETE FROM network_profiles WHERE site=?", (site,))
@@ -978,8 +1015,14 @@ class Handler(BaseHTTPRequestHandler):
                     check = db.execute("SELECT result FROM connection_checks WHERE site_id=?", (site,)).fetchone()
                     result = json.loads(check["result"]) if check and check["result"] else {}
                     if not (result.get("mount_found") and result.get("product_detected")):
-                        raise ValueError("Verify the installation on the current storefront before enabling live links.")
-                current = {**previous, "preview": preview}
+                        if previous.get("platform") not in ("custom", "shopify", "woocommerce"):
+                            raise ValueError("Verify the installation on the current storefront before enabling live links.")
+                        queued = {**previous, "publish_after_verification": True}
+                        db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(queued), site))
+                        operator_console.audit(db, "", site, "Publishing approved after verification", {})
+                        db.commit()
+                        return self.respond(200, {"preview": True, "pending_verification": True})
+                current = {**previous, "preview": preview, "publish_after_verification": False}
                 db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(current), site))
                 operator_console.settings_audit(db, scope, site, previous, current)
                 db.commit()
@@ -1159,6 +1202,7 @@ class Handler(BaseHTTPRequestHandler):
                         if row["url"]:
                             page = urlsplit(row["url"]).path.rstrip("/") or "/"
                             db.execute("DELETE FROM storefront_product_pages WHERE site_id=? AND path=?", (target, page))
+                            db.execute("DELETE FROM product_page_checks WHERE site_id=? AND path=?", (target, page))
                         db.execute("DELETE FROM connected_products WHERE site_id=? AND product_id=?", (target, product))
                         db.commit()
                         return self.respond(200, {"removed": True})
@@ -1371,15 +1415,44 @@ class Handler(BaseHTTPRequestHandler):
                             or len(page) > 1000 or re.search(r"[\x00-\x20\x7f?#\\]", page)):
                         raise ValueError("Invalid product page path")
                     page = page.rstrip("/") or "/"
-                    if action == "add":
-                        db.execute("INSERT OR IGNORE INTO storefront_product_pages VALUES (?,?)", (target, page))
-                    elif action == "remove":
-                        db.execute("DELETE FROM storefront_product_pages WHERE site_id=? AND path=?", (target, page))
-                    else:
+                    if action in ("add", "retry"):
+                        if action == "add":
+                            db.execute("INSERT OR IGNORE INTO storefront_product_pages VALUES (?,?)", (target, page))
+                        elif not db.execute("SELECT 1 FROM storefront_product_pages WHERE site_id=? AND path=?",
+                                            (target, page)).fetchone():
+                            return self.respond(404, {"error": "Product page not found"})
+                        challenge = secrets.token_urlsafe(24)
+                        expires_at = int(time.time()) + 600
+                        db.execute("""INSERT INTO product_page_checks (site_id,path,challenge_hash,expires_at)
+                            VALUES (?,?,?,?) ON CONFLICT(site_id,path) DO UPDATE SET challenge_hash=excluded.challenge_hash,
+                            expires_at=excluded.expires_at, checked_at=NULL, result=NULL""",
+                            (target, page, hashlib.sha256(challenge.encode()).hexdigest(), expires_at))
+                        origin = json.loads(row["settings"])["origin"]
+                        # Preserve the trailing slash used by the storefront.
+                        url = origin + body["path"] + "?" + urlencode({"buyget_check": challenge})
+                        db.commit()
+                        return self.respond(200, {"path": page, "url": url, "expires_at": expires_at})
+                    if action != "remove":
                         raise ValueError("Invalid product page action")
+                    db.execute("DELETE FROM storefront_product_pages WHERE site_id=? AND path=?", (target, page))
+                    db.execute("DELETE FROM product_page_checks WHERE site_id=? AND path=?", (target, page))
                     db.commit()
-                return self.respond(200, [row[0] for row in db.execute(
-                    "SELECT path FROM storefront_product_pages WHERE site_id=? ORDER BY path", (target,))])
+                origin = json.loads(row["settings"])["origin"]
+                pages = db.execute("""SELECT pages.path, checks.result, checks.expires_at,
+                       EXISTS (SELECT 1 FROM connected_products AS products WHERE products.site_id=pages.site_id
+                               AND ((checks.result IS NULL AND rtrim(products.url, '/')=rtrim(? || pages.path, '/'))
+                               OR products.product_id=json_extract(checks.result, '$.product_id'))) AS discovered
+                       FROM storefront_product_pages AS pages LEFT JOIN product_page_checks AS checks
+                       ON checks.site_id=pages.site_id AND checks.path=pages.path
+                       WHERE pages.site_id=? ORDER BY pages.path""", (origin, target)).fetchall()
+                return self.respond(200, [{
+                    "path": item["path"], "expires_at": item["expires_at"],
+                    "status": "verified" if item["discovered"] and item["expires_at"] is None else
+                              "checked" if item["result"] else
+                              "pending" if (item["expires_at"] or 0) >= time.time() else "unverified",
+                    "discovered": bool(item["discovered"]),
+                    "result": json.loads(item["result"]) if item["result"] else None,
+                } for item in pages])
             if path == "/admin/connection" and self.command in ("GET", "POST"):
                 target_site = scope or site
                 record = db.execute("SELECT settings FROM sites WHERE site_id=?", (target_site,)).fetchone()
@@ -1517,8 +1590,10 @@ class Handler(BaseHTTPRequestHandler):
                     settings["offer_source"] = stored.get("offer_source", "shared")
                     settings["own_sid"] = stored.get("own_sid", "")
                     settings["operator_paused"] = stored.get("operator_paused", False)
+                    settings["publish_after_verification"] = stored.get("publish_after_verification", False) and stored["mount"] == settings["mount"]
                     if stored["mount"] != settings["mount"]:
                         db.execute("DELETE FROM connection_checks WHERE site_id=?", (scope,))
+                        db.execute("DELETE FROM product_page_checks WHERE site_id=?", (scope,))
                     db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(settings), scope))
                     operator_console.settings_audit(db, scope, site, stored, settings)
                     db.commit()
@@ -1546,6 +1621,8 @@ class Handler(BaseHTTPRequestHandler):
                             raise ValueError("Verify the installation on the current storefront before enabling live links")
                 if placement_changed:
                     db.execute("DELETE FROM connection_checks WHERE site_id=?", (site,))
+                    db.execute("DELETE FROM product_page_checks WHERE site_id=?", (site,))
+                settings["publish_after_verification"] = previous.get("publish_after_verification", False) and not placement_changed and settings["preview"]
                 key = body.get("server_key", "")
                 if key and (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_.~-]{32,256}", key)):
                     raise ValueError("Use 32–256 letters, digits or _, ., ~, -")

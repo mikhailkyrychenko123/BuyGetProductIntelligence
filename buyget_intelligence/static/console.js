@@ -14,8 +14,6 @@ let catalogPartner;
 let catalogPage = 1;
 let catalogRequest = 0;
 function showView(view) {
-  const checkHome = byId(view === "products" && customPageStore ? "productConnectionCheck" : "connectionCheckHome");
-  checkHome.after(byId("connectionPanel"));
   for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== view;
   for (const button of document.querySelectorAll("[data-view]")) {
     if (button.dataset.view === view) button.setAttribute("aria-current", "page");
@@ -56,7 +54,7 @@ function updateConsoleLoading() {
   if (latest) byId("buygetLoadingText").textContent = latest;
 }
 
-async function admin(path, body) {
+async function admin(path, body, quiet = false) {
   const headers = {};
   const token = byId("adminToken").value.trim();
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -67,7 +65,7 @@ async function admin(path, body) {
     "occasion-suggestions": "Checking approved feeds…", analytics: "Loading analytics…", overview: "Loading store overview…",
     "connected-products": "Loading connected products…", "store-network": "Loading store introductions…",
     "rakuten-workspace": "Loading Rakuten partnerships…", connection: "Checking storefront connection…"};
-  const timer = setTimeout(() => {
+  const timer = quiet ? undefined : setTimeout(() => {
     pendingConsoleRequests.set(key, body ? "Applying your changes…" : labels[section] || "Loading workspace…");
     updateConsoleLoading();
   }, 180);
@@ -285,19 +283,23 @@ async function analytics() {
     ])), expanded));
 }
 
-async function select() {
-  clearInterval(checkTimer);
-  const site = sites.find((record) => record.site_id === byId("sites").value);
-  if (document.querySelector('[data-view="rakuten"][aria-current="page"]')) loadRakutenWorkspace();
+function updateStoreMode(site) {
   const mode = byId("storeMode");
   mode.hidden = !site;
   mode.disabled = profile?.role !== "operator";
-  byId("deleteStore").hidden = !site || site.site_id === "local-demo" || profile?.role !== "operator";
   if (site) {
     const state = site.operator_paused || site.merchant_paused || !site.enabled ? "paused" : site.preview ? "preview" : "live";
     mode.dataset.state = state;
     mode.textContent = {paused: "Widget paused", preview: "Test mode", live: "Published"}[state];
   }
+}
+
+async function select() {
+  clearInterval(checkTimer);
+  const site = sites.find((record) => record.site_id === byId("sites").value);
+  if (document.querySelector('[data-view="rakuten"][aria-current="page"]')) loadRakutenWorkspace();
+  updateStoreMode(site);
+  byId("deleteStore").hidden = !site || site.site_id === "local-demo" || profile?.role !== "operator";
   form.reset();
   loadWidgetAppearance(site?.widget_appearance || {});
   const savedOccasions = site?.selected_scenarios;
@@ -310,7 +312,8 @@ async function select() {
   byId("ruleTitle").value = "";
   byId("ruleKeywords").value = "";
   byId("installHelp").textContent = "";
-  byId("connectionPanel").hidden = !site;
+  byId("connectionPanel").hidden = !site || usesProductPageSetup(site);
+  byId("addFirstProduct").hidden = !usesProductPageSetup(site);
   selectProductPageRows(site).catch(showError);
   byId("connectionPath").value = site?.site_id === "local-demo" ? new URL("demo", appRoot).pathname : "";
   byId("connectionResult").textContent = "";
@@ -369,7 +372,7 @@ ${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}"
   if (profile?.role === "operator") renderPartnerPicker();
   renderRules();
   renderStorefrontPreview();
-  await Promise.all([analytics(), site && checkConnection(false)]);
+  await Promise.all([analytics(), site && !usesProductPageSetup(site) && checkConnection(false)]);
 }
 
 async function load(id) {
@@ -1657,137 +1660,203 @@ byId("copySnippet").addEventListener("click", async () => {
 });
 const productPageDrafts = new Map();
 let customPageStore;
+let productPageLoad = 0;
+const usesProductPageSetup = (site) => Boolean(site && site.site_id !== "local-demo"
+  && ["custom", "shopify", "woocommerce"].includes(site.platform));
+
 async function selectProductPageRows(site) {
-  const custom = site && site.site_id !== "local-demo" && ["custom", "shopify", "woocommerce"].includes(site.platform);
+  const request = ++productPageLoad;
   byId("customInstallSteps").hidden = !site || ["woocommerce", "shopify"].includes(site.platform);
   byId("shopifyInstall").hidden = site?.platform !== "shopify";
   const guide = byId("shopifyGuideLink");
   guide.hidden = site?.platform !== "shopify";
   guide.href = new URL("#shopify-guide", appRoot);
-  byId("customProductPages").hidden = !custom;
+  customPageStore = usesProductPageSetup(site) ? site : null;
+  byId("customProductPages").hidden = !customPageStore;
   const rows = byId("productPageRows");
   rows.replaceChildren();
-  customPageStore = custom ? site : null;
-  const inProducts = document.querySelector('[data-view="products"][aria-current="page"]');
-  byId(custom && inProducts ? "productConnectionCheck" : "connectionCheckHome").after(byId("connectionPanel"));
-  if (!custom) return;
+  if (!customPageStore) return;
   const pages = await admin(`product-pages?site=${encodeURIComponent(site.site_id)}`);
-  if (customPageStore !== site) return;
-  const saved = pages.map(path => site.origin + path);
+  if (request !== productPageLoad) return;
+  const saved = pages.map(page => site.origin + page.path);
   const drafts = (productPageDrafts.get(site.site_id) || []).filter(url => url && !saved.includes(url));
-  for (const url of saved) addProductPageRow(url, true);
+  for (const page of pages) addProductPageRow(site.origin + page.path, page);
   for (const url of drafts.length ? drafts : saved.length ? [] : [""]) addProductPageRow(url);
 }
-function addProductPageRow(value = "", saved = false) {
+
+function addProductPageRow(value = "", initialPage = null) {
   const store = customPageStore;
   if (!store) return;
   const rows = byId("productPageRows");
+  const endpoint = `product-pages?site=${encodeURIComponent(store.site_id)}`;
   const row = document.createElement("div");
+  row.className = "product-page-row";
   const label = document.createElement("label");
   label.textContent = "Product page URL";
   const input = document.createElement("input");
   input.placeholder = store.origin + "/product/example/";
   input.value = value;
-  input.readOnly = saved;
+  input.readOnly = Boolean(initialPage);
   label.append(input);
   const status = document.createElement("p");
+  status.className = "product-page-status";
   status.setAttribute("role", "status");
-  const live = document.createElement("button");
-  live.type = "button";
-  live.textContent = "Run live check";
-  live.hidden = true;
-  const save = document.createElement("button");
-  save.type = "button";
-  save.textContent = saved ? "Remove page" : "Save page";
-  function validatedURL(raw) {
-    if (!/^https?:\/\//i.test(raw) && !raw.startsWith("/")) throw new Error();
-    const url = new URL(raw, store.origin);
-    if (url.origin !== store.origin || url.username || url.password) throw new Error();
-    return url;
+  const spinner = document.createElement("span");
+  spinner.className = "buyget-loading-mark";
+  spinner.setAttribute("aria-hidden", "true");
+  const message = document.createElement("span");
+  status.append(spinner, message);
+  function showStatus(text, busy = false) {
+    spinner.hidden = !busy;
+    message.textContent = text;
+    status.hidden = !text;
   }
-  save.addEventListener("click", async () => {
-    let url;
-    try { url = validatedURL(input.value.trim()); }
-    catch { status.textContent = "Enter a product page URL on " + store.origin + "."; return; }
-    clearTimeout(timer);
-    request?.abort();
-    save.disabled = true;
-    try {
-      await admin(`product-pages?site=${encodeURIComponent(store.site_id)}`, {
-        action: saved ? "remove" : "add", path: url.pathname,
-      });
-      if (customPageStore !== store) return;
-      productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")]
-        .filter(field => field !== input).map(field => field.value));
-      await selectProductPageRows(store);
-      await loadConnectedProducts();
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      save.disabled = false;
-    }
-  });
-  row.append(label, status, save, live);
+  const verify = document.createElement("button");
+  verify.type = "button";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.textContent = "Remove page";
+  const link = document.createElement("a");
+  link.textContent = "Open product page ↗";
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.hidden = true;
+  const actions = document.createElement("div");
+  actions.className = "product-page-actions";
+  actions.append(verify, remove, link);
+  row.append(label, status, actions);
   rows.append(row);
-  let timer;
-  let request;
-  function schedule() {
-    clearTimeout(timer);
-    request?.abort();
-    live.hidden = true;
-    status.textContent = "";
-    productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")].map((field) => field.value));
-    const raw = input.value.trim();
-    if (!raw) return;
-    timer = setTimeout(async () => {
-      if (!row.isConnected) return;
-      let url;
-      try {
-        url = validatedURL(raw);
-      } catch {
-        status.textContent = "Enter a product page URL on " + store.origin + ".";
-        return;
-      }
-      request = new AbortController();
-      const signal = request.signal;
-      status.textContent = "Checking page code…";
-      try {
-        const response = await fetch(url, {credentials: "omit", redirect: "error",
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)])});
-        if (!response.ok) throw new Error();
-        const markup = document.createElement("template");
-        markup.innerHTML = await response.text();
-        if (signal.aborted || !row.isConnected) return;
-        const sdk = [...markup.content.querySelectorAll("script[src][data-site]")].some((script) => {
-          try { return new URL(script.getAttribute("src"), url).href === new URL("sdk.js", appRoot).href && script.dataset.site === store.site_id; }
-          catch { return false; }
-        });
-        const mount = markup.content.querySelector(store.mount);
-        const product = markup.content.querySelector('[data-buyget-product-id]');
-        const id = product?.dataset.buygetProductId.trim();
-        status.textContent = [
-          sdk ? "" : "BuyGet script or store ID missing",
-          mount ? "" : "Widget container missing",
-          id && id !== "PRODUCT_ID" ? "" : "Product ID missing or still a placeholder",
-        ].filter(Boolean).join(" · ") || "Page code found. Run the live check to verify it and connect the product.";
-      } catch {
-        if (signal.aborted || !row.isConnected) return;
-        status.textContent = "BuyGet could not read the page directly. Run a live check to verify the installation.";
-      }
-      live.hidden = !saved;
-    }, 500);
+  let page = initialPage;
+  let pollGeneration = 0;
+  const active = () => row.isConnected && customPageStore?.site_id === store.site_id;
+  function saveDrafts() {
+    productPageDrafts.set(store.site_id, [...rows.querySelectorAll("input:not([readonly])")].map(field => field.value));
   }
-  input.addEventListener("input", schedule);
-  live.addEventListener("click", () => {
-    byId("connectionPanel").hidden = false;
-    byId("connectionPath").value = input.value;
-    byId("makeConnection").click();
-    byId("connectionPanel").scrollIntoView({block: "center"});
+  function reflect() {
+    remove.hidden = !page;
+    verify.textContent = page ? "Retry verification" : "Add and verify";
+    verify.hidden = page?.status === "verified";
+    input.readOnly = Boolean(page);
+    if (!page) showStatus("");
+    else if (page.status === "verified") {
+      showStatus("Verified");
+      link.hidden = true;
+    } else if (page.status === "checked" && !page.result?.mount_found) {
+      showStatus("Widget container missing. Check where you placed the installation code.");
+    } else if (page.status === "checked" && !page.result?.product_detected) {
+      showStatus("Product data missing. Check the product ID in the installation code.");
+    } else if (page.status === "pending") {
+      showStatus("Waiting for the product page to load. Unlock the storefront if prompted.", true);
+    } else showStatus("Verification needed. Open the product page using Retry verification.");
+  }
+  async function waitForPage() {
+    const generation = ++pollGeneration;
+    const expiresAt = page.expires_at * 1000;
+    let lastDelay = 2000;
+    while (active() && generation === pollGeneration && Date.now() < expiresAt) {
+      await new Promise(resolve => setTimeout(resolve, lastDelay));
+      if (!active() || generation !== pollGeneration) return;
+      try {
+        const entries = await admin(endpoint, undefined, true);
+        if (!active() || generation !== pollGeneration) return;
+        const current = entries.find(entry => entry.path === page.path);
+        if (!current) { row.remove(); return; }
+        if (current.status === "checked" && current.result?.mount_found && current.result?.product_detected) {
+          if (!current.discovered) {
+            showStatus("Code verified. Loading the product details…", true);
+            continue;
+          }
+          page = {...current, status: "verified"};
+          reflect();
+          await loadConnectedProducts();
+          const refreshed = await admin("sites", undefined, true);
+          if (active()) {
+            sites = refreshed;
+            const selected = sites.find(record => record.site_id === store.site_id);
+            if (selected) updateStoreMode(selected);
+          }
+          return;
+        }
+        if (current.status !== "pending") {
+          page = current;
+          reflect();
+          return;
+        }
+        lastDelay = 2500;
+      } catch {
+        lastDelay = 5000;
+      }
+    }
+    if (active() && generation === pollGeneration) {
+      page = {...page, status: "unverified"};
+      reflect();
+      showStatus("The check expired. Open the storefront and retry verification.");
+    }
+  }
+  input.addEventListener("input", saveDrafts);
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || page) return;
+    event.preventDefault();
+    verify.click();
   });
-  if (value) schedule();
+  verify.addEventListener("click", async () => {
+    let url;
+    try {
+      const raw = input.value.trim();
+      if (!/^https?:\/\//i.test(raw) && !raw.startsWith("/")) throw new Error();
+      url = new URL(raw, store.origin);
+      if (url.origin !== store.origin || url.username || url.password) throw new Error();
+    } catch { showStatus("Enter a product page URL on " + store.origin + "."); return; }
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    ++pollGeneration;
+    verify.disabled = remove.disabled = true;
+    showStatus("Preparing verification…", true);
+    try {
+      const started = await admin(endpoint, {action: page ? "retry" : "add", path: url.pathname});
+      if (!active()) { tab?.close(); return; }
+      page = {...started, status: "pending"};
+      input.value = store.origin + started.path;
+      reflect();
+      saveDrafts();
+      link.href = started.url;
+      link.hidden = false;
+      if (tab && !tab.closed) tab.location.replace(started.url);
+      else showStatus("Open the product page to finish verification.");
+      waitForPage();
+    } catch (error) {
+      tab?.close();
+      showStatus(error.message);
+    } finally { verify.disabled = remove.disabled = false; }
+  });
+  remove.addEventListener("click", async () => {
+    if (!page) return;
+    remove.disabled = verify.disabled = true;
+    try {
+      await admin(endpoint, {action: "remove", path: page.path});
+      ++pollGeneration;
+      if (!active()) return;
+      row.remove();
+      saveDrafts();
+      await loadConnectedProducts();
+    } catch (error) { showStatus(error.message); }
+    finally { remove.disabled = verify.disabled = false; }
+  });
+  if (page?.status === "checked" && page.result?.mount_found && page.result?.product_detected && page.discovered) {
+    page.status = "verified";
+  }
+  reflect();
+  if (page?.status === "pending" || (page?.status === "checked" && page.result?.mount_found && page.result?.product_detected && !page.discovered)) waitForPage();
   return input;
 }
+
 byId("addProductPage").addEventListener("click", () => addProductPageRow()?.focus());
+byId("addFirstProduct").addEventListener("click", () => {
+  showView("products");
+  const input = [...byId("productPageRows").querySelectorAll("input")].find(field => !field.readOnly) || addProductPageRow();
+  byId("customProductPages").scrollIntoView({block: "center"});
+  input?.focus({preventScroll: true});
+});
 byId("makeConnection").addEventListener("click", async () => {
   const site = byId("sites").value;
   const result = byId("connectionResult");
@@ -2098,10 +2167,11 @@ byId("storeModeForm").addEventListener("submit", async (event) => {
   if (!store) return;
   event.submitter.disabled = true;
   try {
-    await admin(`store-mode?site=${encodeURIComponent(store.site_id)}`, {preview: byId("storeModeChoice").value === "test"});
+    const result = await admin(`store-mode?site=${encodeURIComponent(store.site_id)}`, {preview: byId("storeModeChoice").value === "test"});
     sites = await admin("sites");
     await select();
     modeDialog.close();
+    if (result.pending_verification) byId("message").textContent = "Publishing approved. Retailer links will go live after the first product is verified.";
   } catch (error) {
     byId("storeModeStatus").textContent = error.message;
   } finally {

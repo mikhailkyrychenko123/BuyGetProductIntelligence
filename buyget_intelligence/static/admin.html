@@ -151,7 +151,7 @@
         <article><h3>1. Create your workspace</h3><div class="shopify-step-picture" aria-hidden="true">Storefront URL → Shopify → Create workspace</div><p>Enter the origin that shoppers use to open your store. Choose Shopify and copy the Custom Liquid code from <strong>Connection</strong>.</p></article>
         <article><h3>2. Open the product template</h3><div class="shopify-step-picture" aria-hidden="true">Online Store → Themes → Edit theme → Products</div><p>From Shopify admin, open <strong>Online Store → Themes → Edit theme</strong>. Use the page selector to choose <strong>Products</strong> and the template assigned to your product, usually <strong>Default product</strong>.</p></article>
         <article><h3>3. Place the Custom Liquid block</h3><figure><img src="landing-shopify.png" alt="Shopify theme editor with the Custom Liquid field on the left and BuyGet offers beside the product image" loading="lazy"><figcaption>Find the Custom Liquid field on the left and check the block position in the preview.</figcaption></figure><p>Under <strong>Product information</strong>, select <strong>Add block → Custom Liquid</strong>. If your theme offers it as a section, use <strong>Add section → Custom Liquid</strong>. Drag it to the desired position, paste your Shopify workspace code once and select <strong>Save</strong>. The screenshot shows the field location. Copy the code from your workspace so Shopify fills in actual product data.</p></article>
-        <article><h3>4. Add and check product pages</h3><div class="shopify-step-picture" aria-hidden="true">Connected products → Save page → Run live check</div><p>In BuyGet, open <strong>Connected products</strong>, enter each product URL and select <strong>Save page</strong>. Then use <strong>Run live check</strong> and open the prepared storefront link. Once the product is detected, you can control offers and analytics for it. Use <strong>Remove page</strong> to stop displaying BuyGet on that URL.</p></article>
+        <article><h3>4. Add and check product pages</h3><div class="shopify-step-picture" aria-hidden="true">Connected products → Add and verify</div><p>In BuyGet, open <strong>Connected products</strong>, enter each product URL and select <strong>Add and verify</strong>. BuyGet opens the product page and checks the installation automatically. Once the product is detected, you can control offers and analytics for it. Use <strong>Remove page</strong> to stop displaying BuyGet on that URL.</p></article>
       </div>
       <div class="shopify-guide-return">
         <a class="landing-cta" id="addShopifyStore" href="#registration">Add your Shopify store ↑</a>
@@ -319,7 +319,7 @@
           <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="12" required></label>
           <fieldset>
             <legend>Storefront display</legend>
-            <p id="previewLinksHelp" hidden>Retailer links are disabled in Test mode. Verify a product page in Connected products, then ask the BuyGet operator to publish this storefront once the placement is approved.</p>
+            <p id="previewLinksHelp" hidden>Retailer links are disabled in Test mode. Add and verify a product page in Connected products. Once the BuyGet operator approves the placement for publishing, retailer links can go live.</p>
             <label id="offerColumnsField">Offer columns<select name="offer_columns"><option value="0">Platform default</option><option value="1">1 column</option><option value="2">2 columns</option><option value="3">3 columns</option><option value="4">4 columns</option></select></label>
             <p id="offerColumnsHelp">Applies to Carousel and Complete the set. Narrow spaces may use fewer columns.</p>
             <label>Offer layout<select name="layout"><option value="carousel">Carousel</option><option value="comparison">Compact comparison</option><option value="bundle">Complete the set</option><option value="strip">Style it with · two compact picks</option></select></label>
@@ -440,13 +440,13 @@
         <ol id="shopifyInstall" class="connect-steps" hidden>
           <li>In Shopify, open <strong>Online Store → Themes → Edit theme</strong>. In the page selector, choose the product template assigned to your product.</li>
           <li>Add a <strong>Custom Liquid</strong> block or section where you want BuyGet offers to appear. Paste the code below and save.</li>
-          <li>Open the storefront product page and enter its URL under <strong>Product pages</strong>. Run the live check and open the prepared page to confirm the connection.</li>
+          <li>Under <strong>Connected products</strong>, enter the product URL and select <strong>Add and verify</strong>.</li>
           <li><a href="https://help.shopify.com/en/manual/online-store/themes/customizing-themes/apps" target="_blank" rel="noopener noreferrer">Shopify theme editor help ↗</a></li>
         </ol>
         <label><span id="snippetLabel">Installation code</span><textarea id="snippet" rows="5" readonly></textarea></label>
         <button type="button" id="copySnippet">Copy installation code</button>
         <p id="installHelp"></p>
-        <div id="connectionCheckHome"></div>
+        <button type="button" id="addFirstProduct" hidden>Add your first product</button>
         <fieldset id="connectionPanel" hidden>
           <legend>Verify your connection</legend>
           <p>Enter a product page URL, prepare the check, and open the test page. Return here for the result. BuyGet checks that the script runs, the widget container exists, and a product is detected.</p>
@@ -539,15 +539,14 @@
     </section>
     <section class="workspace-panel" data-panel="products" hidden>
       <h2>Connected products</h2>
-      <p>Open a product page with BuyGet installed to add it here. New products have both controls enabled. Store-wide settings still apply.</p>
+      <p>Add a product page with BuyGet installed. Each verified product has its own partner offer and analytics controls.</p>
       <button type="button" id="refreshConnectedProducts">Refresh products</button>
         <fieldset id="customProductPages" hidden>
           <legend>Product pages</legend>
-          <p>Save the pages where BuyGet should appear. A quick code check runs as you enter each URL. Open the live check to verify and discover the product.</p>
+          <p>Paste a product URL and select <strong>Add and verify</strong>. The page opens in a new tab. Once BuyGet detects the installation, the product and its preview appear here automatically.</p>
           <div id="productPageRows"></div>
           <button type="button" id="addProductPage">+ Add product page</button>
         </fieldset>
-      <div id="productConnectionCheck"></div>
       <div id="connectedProducts" aria-live="polite"></div>
     </section>
     <section class="workspace-panel" data-panel="operator" hidden>

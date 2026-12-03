@@ -122,9 +122,9 @@
   .buyget-saved-tab { inset: auto .5rem 22vh auto; border-radius: .6rem; }
 }
 .buyget-loading-mark { display: inline-block; position: relative; width: 2rem; height: 2rem; flex: 0 0 2rem;
-  border-radius: 50%; background: #fff8ec url("https://app.basturma.kiev.ua/marketing/buyget-logo.png") center / 1.35rem no-repeat; }
-.buyget-loading-mark::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #ead7b2;
-  border-top-color: #9a631e; animation: buyget-orbit .9s linear infinite; }
+  border-radius: 50%; }
+.buyget-loading-mark::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #d3e4d9;
+  border-top-color: #286248; animation: buyget-orbit .75s linear infinite; }
 @keyframes buyget-orbit { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .buyget-loading-mark::after { animation: none; } }
 .buyget-offer-loading { display: flex; align-items: center; gap: .55rem; padding: .6rem; color: #543b1b; font: inherit; }
