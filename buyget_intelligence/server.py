@@ -638,6 +638,12 @@ class Handler(BaseHTTPRequestHandler):
         site_id = query.get("site", [""])[0]
         origin = self.headers.get("Origin", "")
         try:
+            if self.command == "GET" and path.path in (
+                "/landing-screen-01.png", "/landing-screen-02.png", "/landing-screen-03.png",
+                "/landing-screen-04.png", "/landing-screen-05.png", "/landing-screen-06.png",
+            ):
+                file = ROOT / "static" / path.path[1:]
+                return self.respond(200, file.read_bytes(), "image/png", cache="public, max-age=3600")
             if self.command == "GET" and path.path == "/setup-illustrations.png":
                 return self.respond(200, (ROOT / "static/setup-illustrations.png").read_bytes(), "image/png", cache="public, max-age=3600")
             if self.command == "GET" and path.path in (
