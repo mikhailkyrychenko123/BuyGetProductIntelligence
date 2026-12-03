@@ -22,6 +22,8 @@ function showView(view) {
   if (view === "rakuten") loadRakutenWorkspace();
   if (view === "operator" && profile?.role === "operator") loadPortfolio().catch(showError);
   if (view === "activity" && byId("rakutenReportPanel").open) loadRakutenReport().catch(showError);
+  if (view === "products") loadConnectedProducts().catch(showError);
+  if (view === "network") loadStoreNetwork().catch(showError);
 }
 const eventLabels = {
   page_viewed: "Page view", product_viewed: "Product view", page_engagement: "Active engagement",
@@ -45,15 +47,38 @@ const actionLabels = {
   wishlist_removed: "Removed from wishlist", share_clicked: "Share clicked",
 };
 
+const pendingConsoleRequests = new Map();
+function updateConsoleLoading() {
+  const latest = [...pendingConsoleRequests.values()].at(-1);
+  byId("buygetLoading").hidden = !latest;
+  if (latest) byId("buygetLoadingText").textContent = latest;
+}
+
 async function admin(path, body) {
   const headers = {};
   const token = byId("adminToken").value.trim();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body) headers["Content-Type"] = "application/json";
-  const response = await fetch(new URL(`admin/${path}`, appRoot), {method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body)});
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error);
-  return result;
+  const key = Symbol();
+  const section = path.split("?")[0];
+  const labels = {"occasion-options": "Loading occasions…", "occasion-overview": "Loading occasion activity…",
+    "occasion-suggestions": "Checking approved feeds…", analytics: "Loading analytics…", overview: "Loading store overview…",
+    "connected-products": "Loading connected products…", "store-network": "Loading store introductions…",
+    "rakuten-workspace": "Loading Rakuten partnerships…", connection: "Checking storefront connection…"};
+  const timer = setTimeout(() => {
+    pendingConsoleRequests.set(key, body ? "Applying your changes…" : labels[section] || "Loading workspace…");
+    updateConsoleLoading();
+  }, 180);
+  try {
+    const response = await fetch(new URL(`admin/${path}`, appRoot), {method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
+  } finally {
+    clearTimeout(timer);
+    pendingConsoleRequests.delete(key);
+    updateConsoleLoading();
+  }
 }
 
 function table(headers, rows) {
@@ -116,6 +141,7 @@ async function analytics() {
   byId("analytics").replaceChildren();
   if (!id) return;
   const days = byId("reportDays").value;
+  if (byId("bundleInsights").open && !bundleDemo) loadBundleInsights().catch(showError);
   const {events, products, offers, engagement, actions, recent, scenarios, activity, stages, relationships = []} = await admin(`analytics?site=${encodeURIComponent(id)}&days=${days}`);
   if (byId("sites").value !== id || byId("reportDays").value !== days) return;
   if (!events.length) {
@@ -213,6 +239,10 @@ async function select() {
     mode.textContent = {paused: "Widget paused", preview: "Preview mode", live: "Retailer links live"}[state];
   }
   form.reset();
+  const savedOccasions = site?.selected_scenarios;
+  selectedOccasions = Array.isArray(savedOccasions) ? new Set(savedOccasions) : null;
+  byId("occasionStatus").textContent = "";
+  renderOccasionPicker();
   byId("rulePreview").textContent = "";
   byId("ruleProduct").value = "";
   byId("ruleTitle").value = "";
@@ -228,7 +258,8 @@ async function select() {
   byId("issuedKey").value = "";
   byId("snippet").value = "";
   byId("wooInstall").hidden = site?.platform !== "woocommerce";
-  byId("consentHelp").hidden = site?.platform !== "custom";
+  if (document.querySelector('[data-view="products"][aria-current="page"]')) loadConnectedProducts().catch(showError);
+  if (document.querySelector('[data-view="network"][aria-current="page"]')) loadStoreNetwork().catch(showError);
   byId("snippetLabel").textContent = site?.platform === "woocommerce" ? "Connection values" : "Installation code";
   byId("copySnippet").textContent = site?.platform === "woocommerce" ? "Copy connection values" : "Copy installation code";
   byId("affiliateModeHelp").hidden = profile?.role === "merchant";
@@ -240,6 +271,8 @@ async function select() {
     field("merchant_paused").checked = site.merchant_paused === true;
     field("analytics_enabled").checked = site.analytics_enabled !== false;
     field("layout").value = site.layout || "carousel";
+    field("scenarios_enabled").checked = site.scenarios_enabled !== false;
+    field("saved_panel").value = site.saved_panel || "auto";
     field("merchants").value = site.merchants.join(", ");
     field("rules").value = JSON.stringify(site.rules, null, 2);
     field("default_rule_enabled").checked = Boolean(site.default_rule);
@@ -249,7 +282,7 @@ async function select() {
     const markup = container ? `<div ${container[1] === "#" ? "id" : "class"}="${container[2]}"></div>\n` : "";
     byId("snippet").value = site.platform === "woocommerce"
       ? `BuyGet server URL: ${appRoot.href.replace(/\/$/, "")}\nSite ID: ${site.site_id}`
-      : `<div data-buyget-product-id="PRODUCT_ID" data-buyget-product-title="PRODUCT_TITLE"\n     data-buyget-product-image="IMAGE_URL" data-buyget-checkout-url="/checkout"></div>\n${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}" defer></script>`;
+      : `<div data-buyget-product-id="PRODUCT_ID" data-buyget-product-title="PRODUCT_TITLE"\n     data-buyget-product-image="IMAGE_URL" data-buyget-product-price="PRICE" data-buyget-product-currency="CURRENCY"\n     data-buyget-checkout-url="/checkout"></div>\n${markup}<script src="${new URL("sdk.js", appRoot)}" data-site="${site.site_id}" defer></script>`;
     byId("installHelp").textContent = site.platform === "woocommerce"
       ? `In WordPress → Settings → BuyGet Intelligence, enter ${appRoot.href} and store ID ${site.site_id}.`
       : `Use the store’s current product ID, title, image URL, and checkout path. The widget container must match ${site.mount}.`;
@@ -258,11 +291,13 @@ async function select() {
   byId("defaultRuleFields").hidden = !field("default_rule_enabled").checked;
   if (profile?.role === "operator") renderPartnerPicker();
   renderRules();
+  renderStorefrontPreview();
   await Promise.all([analytics(), site && checkConnection(false)]);
 }
 
 async function load(id) {
   profile = await admin("profile");
+  if (!occasionLibrary) occasionLibrary = await admin("occasion-options");
   const merchant = profile.role === "merchant";
   byId("operatorSecurity").hidden = merchant;
   byId("giftPromotions").hidden = merchant;
@@ -293,6 +328,305 @@ async function load(id) {
   }
   await loadPartnerCatalogs();
 }
+
+let occasionLibrary;
+let selectedOccasions;
+function renderOccasionPicker() {
+  if (!occasionLibrary) return;
+  const selected = selectedOccasions || new Set(occasionLibrary.defaults);
+  const search = byId("occasionSearch").value.trim().toLowerCase();
+  byId("occasionCount").textContent = `(${selected.size}/${occasionLibrary.limit})`;
+  const items = occasionLibrary.options.filter((entry) => entry.label.toLowerCase().includes(search)).map((entry) => {
+    const label = document.createElement("label");
+    label.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = selected.has(entry.id);
+    input.disabled = !input.checked && selected.size >= occasionLibrary.limit;
+    input.addEventListener("change", () => {
+      if (input.checked) selected.add(entry.id);
+      else selected.delete(entry.id);
+      selectedOccasions = selected;
+      renderOccasionPicker();
+      [...byId("occasionOptions").querySelectorAll("input")].find((choice) => choice.value === entry.id)?.focus();
+    });
+    input.value = entry.id;
+    label.append(input, entry.label);
+    return label;
+  });
+  byId("occasionOptions").replaceChildren(...items);
+  byId("occasionSuggest").disabled = !byId("sites").value;
+}
+byId("occasionSearch").addEventListener("input", renderOccasionPicker);
+byId("occasionDefaults").addEventListener("click", () => {
+  selectedOccasions = null;
+  renderOccasionPicker();
+  byId("occasionStatus").textContent = "Defaults restored in this draft. Save to apply.";
+});
+byId("occasionSuggest").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const site = byId("sites").value;
+  const output = byId("occasionStatus");
+  button.disabled = true;
+  try {
+    const data = await admin(`occasion-suggestions?site=${encodeURIComponent(site)}`);
+    if (site !== byId("sites").value) return;
+    if (!data.suggested.length) {
+      output.textContent = "No matching occasions in the approved feeds. Your selection was kept.";
+      return;
+    }
+    selectedOccasions = new Set(data.suggested);
+    byId("occasionSearch").value = "";
+    renderOccasionPicker();
+    output.textContent = `${data.suggested.length} suggested occasions in this draft. Save to apply.`;
+  } catch (error) { if (site === byId("sites").value) output.textContent = error.message; }
+  finally { button.disabled = !byId("sites").value; }
+});
+byId("occasionOverview").addEventListener("toggle", async (event) => {
+  if (!event.currentTarget.open) return;
+  const output = byId("occasionOverviewRows");
+  try {
+    const rows = await admin("occasion-overview");
+    output.replaceChildren(table(["Occasion", "Default", "Stores selecting it", "Impressions", "Saves", "Clicks"],
+      rows.map((row) => [row.label, row.default ? "Yes" : "—", row.stores, row.impressions, row.saves, row.clicks])));
+  } catch (error) { output.textContent = error.message; }
+});
+
+function renderStorefrontPreview() {
+  const preview = byId("storefrontPreview");
+  const layout = field("layout").value;
+  const scenario = field("scenarios_enabled").checked;
+  const saved = field("saved_panel").value;
+  const mobile = preview.dataset.device === "mobile";
+  const labels = {carousel: "Carousel · 4 per slide", comparison: "Compact comparison",
+    bundle: "Complete the set", strip: "Style it with · 2 picks"};
+  preview.dataset.layout = layout;
+  byId("previewOfferLabel").textContent = labels[layout] || labels.carousel;
+  byId("previewOccasion").hidden = !scenario;
+  byId("previewDrawer").hidden = saved !== "auto" || mobile;
+  byId("previewSavedTab").hidden = saved === "off" || (saved === "auto" && !mobile);
+  const explanation = saved === "off" ? "Saved finds is hidden."
+    : saved === "manual" || mobile ? "Shoppers open Saved finds from the tab."
+    : "Saved finds can open once after a save when there is room beside the purchase button.";
+  byId("previewDescription").textContent = `${labels[layout] || labels.carousel}. ${scenario ? "Occasion menu visible." : "Occasion menu hidden."} ${explanation}`;
+}
+for (const name of ["layout", "scenarios_enabled", "saved_panel"]) field(name).addEventListener("change", renderStorefrontPreview);
+for (const button of document.querySelectorAll("[data-preview-device]")) {
+  button.addEventListener("click", () => {
+    byId("storefrontPreview").dataset.device = button.dataset.previewDevice;
+    for (const choice of document.querySelectorAll("[data-preview-device]")) choice.setAttribute("aria-pressed", String(choice === button));
+    renderStorefrontPreview();
+  });
+}
+
+let bundleDemo = false;
+const sampleBundles = [
+  {product_id: "Black hoodie", offer_id: "Ribbed beanie", impressions: 92, saves: 22, paired_cart: 13},
+  {product_id: "Black hoodie", offer_id: "Crew socks", impressions: 76, saves: 17, paired_cart: 9},
+  {product_id: "Black hoodie", offer_id: "Cinema gift card", impressions: 68, saves: 11, paired_cart: 6},
+];
+async function loadBundleInsights() {
+  const site = byId("sites").value;
+  const days = byId("reportDays").value;
+  const output = byId("bundleInsightRows");
+  const demo = bundleDemo;
+  if (!site && !demo) { output.textContent = "Select a store."; return; }
+  const rows = demo ? sampleBundles : await admin(`bundle-insights?site=${encodeURIComponent(site)}&days=${days}`);
+  if (site !== byId("sites").value || days !== byId("reportDays").value || demo !== bundleDemo) return;
+  const matching = rows.filter((row) => row.impressions >= 30 && row.paired_cart >= 5).slice(0, 3);
+  const hint = document.createElement("p");
+  hint.textContent = demo ? "Example only · these figures are illustrative." : "Cart matches are sessions with a partner save and an add to the store cart for the original product.";
+  output.replaceChildren(hint);
+  if (rows.length) output.append(table(["Store product", "Partner offer", "Seen sessions", "Saved sessions", "Matched cart sessions"],
+    rows.map((row) => [row.product_title || row.product_id, row.offer_title || row.offer_id, row.impressions, row.saves, row.paired_cart])));
+  const suggestions = document.createElement("ol");
+  matching.forEach((row, index) => {
+    const item = document.createElement("li");
+    const action = ["Try a prominent position", "Keep visible as a second option", "Trial it in a themed selection"][index];
+    item.textContent = `${action} for ${row.offer_title || row.offer_id} alongside ${row.product_title || row.product_id} · ${row.paired_cart} matching cart sessions.`;
+    suggestions.append(item);
+  });
+  if (matching.length) output.append(suggestions);
+  else output.append(document.createTextNode("Suggestions will appear once a pair has enough sessions."));
+}
+byId("bundleInsights").addEventListener("toggle", (event) => {
+  if (event.currentTarget.open) loadBundleInsights().catch(showError);
+});
+byId("bundleDemo").addEventListener("click", (event) => {
+  bundleDemo = !bundleDemo;
+  event.currentTarget.textContent = bundleDemo ? "Back to store data" : "Show example data";
+  loadBundleInsights().catch(showError);
+});
+
+const networkEndpoint = (site) => `store-network?site=${encodeURIComponent(site)}`;
+let networkRead = 0;
+async function loadStoreNetwork() {
+  const site = byId("sites").value;
+  const request = ++networkRead;
+  const matches = byId("networkMatches");
+  const inbox = byId("networkInbox");
+  const status = byId("networkStatus");
+  matches.replaceChildren();
+  inbox.replaceChildren();
+  if (!site) { status.textContent = "Select a saved store."; return; }
+  const data = await admin(networkEndpoint(site));
+  if (request !== networkRead || site !== byId("sites").value) return;
+  const fields = byId("networkProfile").elements;
+  fields.enabled.checked = Boolean(data.profile.enabled);
+  for (const key of ["name", "market", "category"]) fields.namedItem(key).value = data.profile[key];
+  status.textContent = data.profile.enabled ? "Your store accepts introductions." : "Opt in and add a store profile to see suggestions.";
+  const run = async (body) => {
+    try {
+      const result = await admin(networkEndpoint(site), body);
+      if (site !== byId("sites").value) return null;
+      return result;
+    } catch (error) { status.textContent = error.message; return null; }
+  };
+  function control(label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try { await action(); } finally { button.disabled = false; }
+    });
+    return button;
+  }
+  function box(parent, title, text) {
+    const card = document.createElement("article");
+    card.className = "rakuten-advertiser";
+    const info = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = title;
+    const detail = document.createElement("p");
+    detail.textContent = text;
+    info.append(name, detail);
+    card.append(info);
+    parent.append(card);
+    return card;
+  }
+  function editor(card, label, limit) {
+    const wrapper = document.createElement("label");
+    const input = document.createElement("textarea");
+    input.rows = 2;
+    input.maxLength = limit;
+    wrapper.append(label, input);
+    card.append(wrapper);
+    return input;
+  }
+  for (const row of data.requests) {
+    const card = box(inbox, row.name, `${row.status} · ${row.note}`);
+    if (row.incoming && row.status === "pending") {
+      for (const action of ["accept", "decline"]) card.append(control(action === "accept" ? "Accept" : "Decline", async () => {
+        if (await run({action, peer: row.peer})) await loadStoreNetwork();
+      }));
+    }
+    if (row.status === "accepted") {
+      const history = document.createElement("div");
+      const display = (result) => {
+        if (!result) return;
+        history.replaceChildren(...result.messages.map((message) => {
+          const line = document.createElement("p");
+          line.textContent = `${message.sender === site ? "You" : row.name}: ${message.text}`;
+          return line;
+        }));
+      };
+      card.append(control("Open conversation", async () => display(await run({action: "messages", peer: row.peer}))), history);
+      const text = editor(card, "Your message", 2000);
+      card.append(control("Send message", async () => {
+        const result = await run({action: "send", peer: row.peer, text: text.value});
+        if (result) { display(result); text.value = ""; }
+      }));
+    }
+  }
+  const already = new Set(data.requests.map((row) => row.peer));
+  for (const row of data.matches.filter((match) => !already.has(match.site))) {
+    const card = box(matches, `${row.name} · ${row.strength}`, `${row.category} · ${row.market} · ${row.reasons.join(" · ")}`);
+    const text = editor(card, "Introduce your store", 500);
+    card.append(control("Request introduction", async () => {
+      if (await run({action: "request", peer: row.site, text: text.value})) await loadStoreNetwork();
+    }));
+  }
+  if (!inbox.childElementCount) inbox.textContent = "No introduction requests yet.";
+  if (!matches.childElementCount) matches.textContent = "No new suggestions yet.";
+}
+byId("networkProfile").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const site = byId("sites").value;
+  if (!site) return;
+  const form = event.currentTarget;
+  try {
+    await admin(networkEndpoint(site), {...Object.fromEntries(new FormData(form)), action: "profile", enabled: form.elements.enabled.checked});
+    if (site === byId("sites").value) await loadStoreNetwork();
+  } catch (error) { byId("networkStatus").textContent = error.message; }
+});
+
+let productListRequest = 0;
+async function loadConnectedProducts() {
+  const site = byId("sites").value;
+  const output = byId("connectedProducts");
+  const request = ++productListRequest;
+  output.textContent = site ? "Loading products…" : "Select a saved store.";
+  if (!site) return;
+  const endpoint = `connected-products?site=${encodeURIComponent(site)}`;
+  const rows = await admin(endpoint);
+  if (productListRequest !== request) return;
+  if (!rows.length) { output.textContent = "Open a product page on the connected store to discover it."; return; }
+  output.replaceChildren(...rows.map((product) => {
+    const card = document.createElement("form");
+    card.className = "connected-product";
+    const image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.referrerPolicy = "no-referrer";
+    if (product.image) image.src = product.image;
+    else image.hidden = true;
+    const detail = document.createElement("div");
+    const title = document.createElement(product.url ? "a" : "strong");
+    title.textContent = product.title || product.product_id;
+    if (product.url) {
+      title.href = product.url;
+      title.target = "_blank";
+      title.rel = "noopener noreferrer";
+    }
+    const price = document.createElement("p");
+    price.textContent = product.price ? [product.price, product.currency].filter(Boolean).join(" ") : "Price unavailable";
+    detail.append(title, price);
+    const controls = Object.fromEntries([["widget", "Show partner offers"], ["analytics", "Collect analytics"]].map(([key, label]) => {
+      const wrapper = document.createElement("label");
+      wrapper.className = "check";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = Boolean(product[key]);
+      wrapper.append(input, label);
+      detail.append(wrapper);
+      return [key, input];
+    }));
+    const button = document.createElement("button");
+    button.textContent = "Save product settings";
+    const summary = document.createElement("small");
+    const reflect = () => {
+      summary.textContent = `On this product: offers ${controls.widget.checked ? "on" : "off"} · analytics ${controls.analytics.checked ? "on" : "off"}`;
+    };
+    for (const input of Object.values(controls)) input.addEventListener("change", reflect);
+    reflect();
+    detail.append(summary);
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    card.append(image, detail, button, status);
+    card.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      try {
+        await admin(endpoint, {product_id: product.product_id, widget: controls.widget.checked, analytics: controls.analytics.checked});
+        status.textContent = "Saved.";
+      } catch (error) { status.textContent = error.message; }
+      finally { button.disabled = false; }
+    });
+    return card;
+  }));
+}
+byId("refreshConnectedProducts").addEventListener("click", () => loadConnectedProducts().catch(showError));
 
 let rakutenWorkspace;
 let rakutenRequest = 0;
@@ -516,6 +850,9 @@ byId("rakutenSwitch").addEventListener("click", () => {
   if (!rakutenWorkspace) return;
   const {offer_source, sid, partners, feeds} = rakutenWorkspace;
   const source = offer_source === "own" ? "shared" : "own";
+  const names = {shared: "Shared BuyGet catalog", own: `Your Rakuten catalog · SID ${sid || "unavailable"}`};
+  byId("previewSourceCurrent").textContent = names[offer_source] || names.shared;
+  byId("previewSourceNext").textContent = names[source];
   const eligible = Object.keys(feeds).filter((mid) => partners[mid]?.status === "active" && partners[mid]?.advertiser_status !== "inactive").length;
   rakutenSwitchRequest = {site: rakutenSite(), source};
   byId("rakutenSourceSummary").textContent = source === "own"
@@ -1232,6 +1569,8 @@ form.addEventListener("submit", async (event) => {
     delete body.default_rule_keywords;
     body.enabled = field("enabled").checked;
     body.analytics_enabled = field("analytics_enabled").checked;
+    body.scenarios_enabled = field("scenarios_enabled").checked;
+    if (occasionLibrary) body.selected_scenarios = [...(selectedOccasions || occasionLibrary.defaults)];
     body.preview = field("preview").checked;
     if (profile?.role === "merchant") {
       body.merchant_paused = field("merchant_paused").checked;

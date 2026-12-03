@@ -10,6 +10,7 @@
 <body class="console">
   <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="40" height="40" alt=""> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
   <main>
+    <div id="buygetLoading" class="buyget-loading" role="status" hidden><span class="buyget-loading-mark" aria-hidden="true"></span><span id="buygetLoadingText">Loading workspace…</span></div>
     <section class="console-hero">
       <div><h1 id="workspaceTitle">Store workspace</h1><p id="workspaceDescription">Connect a storefront, curate partner offers, and see how shoppers interact.</p></div>
       <form id="loginForm" class="console-login">
@@ -49,6 +50,8 @@
         <button type="button" data-view="installation" aria-current="page">Connection</button>
         <button type="button" data-view="configuration">Store settings</button>
         <button type="button" data-view="activity">Analytics</button>
+        <button type="button" data-view="products">Connected products</button>
+        <button type="button" data-view="network">Store introductions</button>
         <button type="button" data-view="operator" id="operatorView" hidden>Store overview</button>
         <button type="button" data-view="rakuten">Rakuten Partnerships</button>
         <button type="button" data-view="partnerships" id="partnersView" hidden>Partners</button>
@@ -73,6 +76,11 @@
       <button type="button" id="rakutenSwitch" disabled>Review offer source</button>
       <dialog id="rakutenSourceDialog">
         <h3>Change offer source</h3>
+        <div class="source-preview" aria-label="Current and proposed sources">
+          <div><small>Current source</small><strong id="previewSourceCurrent"></strong></div>
+          <span aria-hidden="true">→</span>
+          <div><small>After switching</small><strong id="previewSourceNext"></strong></div>
+        </div>
         <p id="rakutenSourceSummary"></p>
         <form method="dialog"><button value="cancel">Cancel</button><button value="confirm">Confirm switch</button></form>
       </dialog>
@@ -127,7 +135,48 @@
             <div id="merchantCatalogs"></div>
           </fieldset>
           <label>Maximum offers<input name="limit" type="number" min="1" max="12" value="12" required></label>
-          <label>Storefront layout<select name="layout"><option value="carousel">Carousel</option><option value="comparison">Compact comparison</option><option value="bundle">Complete the set</option></select></label>
+          <fieldset>
+            <legend>Storefront display</legend>
+            <label>Offer layout<select name="layout"><option value="carousel">Carousel</option><option value="comparison">Compact comparison</option><option value="bundle">Complete the set</option><option value="strip">Style it with · two compact picks</option></select></label>
+            <label class="check"><input name="scenarios_enabled" type="checkbox" checked> Show the “Shop by occasion” menu above offers</label>
+            <details class="occasion-picker">
+              <summary>Choose up to 14 occasions <span id="occasionCount"></span></summary>
+              <p>Checked occasions can appear when approved feeds have matching products. Save settings to publish your selection.</p>
+              <label>Find an occasion<input id="occasionSearch" type="search"></label>
+              <button type="button" id="occasionDefaults">Restore defaults</button>
+              <button type="button" id="occasionSuggest">Suggest from current feeds</button>
+              <p id="occasionStatus" role="status"></p>
+              <div id="occasionOptions"></div>
+            </details>
+            <label>Saved finds panel<select name="saved_panel"><option value="auto">Open once after the first save on wide screens</option><option value="manual">Open only when shoppers select the tab</option><option value="off">Hide the panel and save actions</option></select></label>
+            <p class="field-help">Place the offer block below your store’s Add to cart button. The saved panel is separate from checkout.</p>
+            <figure id="storefrontPreview" class="display-preview" data-device="desktop" data-layout="carousel">
+              <figcaption>
+                <div><strong>Storefront preview</strong><small>Example layout · updates before you save</small></div>
+                <div class="preview-devices" role="group" aria-label="Preview screen size">
+                  <button type="button" data-preview-device="desktop" aria-pressed="true">Desktop</button>
+                  <button type="button" data-preview-device="mobile" aria-pressed="false">Mobile</button>
+                </div>
+              </figcaption>
+              <div class="preview-screen" aria-hidden="true">
+                <div class="preview-nav"><span></span><span></span><span></span></div>
+                <div class="preview-body">
+                  <div class="preview-main">
+                    <div class="preview-product"><span class="preview-image"></span><div>Store product<i></i><b>Add to cart</b></div></div>
+                    <div class="preview-offers">
+                      <span id="previewOfferLabel"></span>
+                      <span id="previewOccasion" class="preview-select">🎬 Shop by occasion <span>⌄</span></span>
+                      <div class="preview-items"><span><i></i>Offer 1</span><span><i></i>Offer 2</span><span><i></i>Offer 3</span><span><i></i>Offer 4</span></div>
+                      <small class="preview-dots">● ○ ○</small>
+                    </div>
+                  </div>
+                  <aside id="previewDrawer" class="preview-drawer">Saved finds<i></i><i></i><small>Open retailer ↗</small></aside>
+                  <span id="previewSavedTab" class="preview-saved-tab">Saved finds (2)</span>
+                </div>
+              </div>
+              <p id="previewDescription" class="field-help" aria-live="polite"></p>
+            </figure>
+          </fieldset>
           <label class="check"><input name="analytics_enabled" type="checkbox" checked> Enable storefront analytics</label>
           <fieldset>
             <legend>Default product rule</legend>
@@ -192,7 +241,6 @@
           <p id="connectionResult" role="status"></p>
           <button type="button" id="ruleFromConnection" hidden>Create a rule for this product</button>
         </fieldset>
-        <p id="consentHelp" hidden>Analytics is enabled by default. Connect your consent banner by calling <code>BuyGet.setConsent(true)</code> after consent and <code>BuyGet.setConsent(false)</code> on withdrawal.</p>
     </section>
     <section class="workspace-panel" data-panel="partnerships" hidden>
         <h2>Partner catalog</h2>
@@ -259,6 +307,26 @@
           <div id="giftPromotionList"></div>
         </details>
     </section>
+    <section class="workspace-panel" data-panel="network" hidden>
+      <h2>Store introductions</h2>
+      <p>Meet complementary stores. When enabled, other participating stores can see your profile and request an introduction. Accept a request to open a private conversation.</p>
+      <form id="networkProfile">
+        <label class="check"><input name="enabled" type="checkbox"> Allow introduction requests from other stores</label>
+        <label>Public store name<input name="name" maxlength="80"></label>
+        <label>Main market<input name="market" maxlength="80" placeholder="United Kingdom"></label>
+        <label>Store category<input name="category" maxlength="80" placeholder="Clothing"></label>
+        <button>Save introduction preferences</button>
+      </form>
+      <p id="networkStatus" role="status"></p>
+      <h3>Requests and conversations</h3><div id="networkInbox"></div>
+      <h3>Stores you might like to meet</h3><div id="networkMatches"></div>
+    </section>
+    <section class="workspace-panel" data-panel="products" hidden>
+      <h2>Connected products</h2>
+      <p>Open a product page with BuyGet installed to add it here. New products have both controls enabled. Store-wide settings still apply.</p>
+      <button type="button" id="refreshConnectedProducts">Refresh products</button>
+      <div id="connectedProducts" aria-live="polite"></div>
+    </section>
     <section class="workspace-panel" data-panel="operator" hidden>
       <h2>Store overview</h2>
       <span class="setup-art art-chart" aria-hidden="true"></span>
@@ -272,6 +340,11 @@
         <button type="button" id="refreshPortfolio">Refresh overview</button>
       </div>
       <div id="portfolioStores" aria-live="polite"></div>
+      <details id="occasionOverview">
+        <summary>All occasions · activity in the last 30 days</summary>
+        <button type="button" data-jump="configuration">Edit the selected store</button>
+        <div id="occasionOverviewRows"></div>
+      </details>
     </section>
     <section class="workspace-panel" data-panel="activity" hidden>
         <details id="rakutenReportPanel">
@@ -285,6 +358,12 @@
           <div id="rakutenReportTotals"></div>
         </details>
         <h2>Store activity</h2>
+        <details id="bundleInsights">
+          <summary>Popular product combinations</summary>
+          <p>Compare partner saves with sessions that also added the original product to the store cart. Suggestions appear after 30 offer impressions and 5 matching cart sessions for a pair.</p>
+          <button type="button" id="bundleDemo">Show example data</button>
+          <div id="bundleInsightRows" aria-live="polite"></div>
+        </details>
         <label>Reporting window<select id="reportDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
         <button id="refresh">Refresh analytics</button>
         <label class="check"><input id="live" type="checkbox"> Refresh every 10 seconds</label>

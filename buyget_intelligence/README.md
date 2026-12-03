@@ -45,11 +45,13 @@ For a custom storefront, include the installation tag and a product marker:
 <script src="https://buyget.example/sdk.js" data-site="my-store" defer></script>
 ```
 
-Use stable product IDs. Product JSON-LD with a SKU or productID is the fallback. For an SPA pass `BuyGet.setProduct({id, title, url, checkoutUrl})` on navigation and `BuyGet.setProduct(null)` when leaving product pages. Same-origin product and checkout URLs are supported. An example rule is `{"sku-123":{"title":"Complete your setup","keywords":"coffee","bundle":true}}`.
+Use stable product IDs. Product JSON-LD with a SKU or productID is the fallback. For an SPA pass `BuyGet.setProduct({id, title, url, image, price, currency, checkoutUrl})` on navigation and `BuyGet.setProduct(null)` when leaving product pages. In custom markup, provide amount and ISO currency as `data-buyget-product-price` and `data-buyget-product-currency`. Connected products appear after their pages load the widget. An example rule is `{"sku-123":{"title":"Complete your setup","keywords":"coffee","bundle":true}}`.
 
 For WooCommerce, select WooCommerce in Store settings and download the installable plugin ZIP from Connection. Upload and activate it in WordPress and copy the BuyGet server URL and Site ID into Settings → BuyGet Intelligence. The classic product template mounts automatically and the shortcode `[buyget_offers]` is available for custom templates. The plugin sends the WooCommerce product ID, title, product URL and native checkout URL. In Connection, enter the product page path and open the generated test link. The console checks whether the SDK identified the shop's product and found the configured widget container.
 
 ## Partner destinations
+
+**Shop by occasion** runs locally. BuyGet scans eligible in-stock listings for each store's approved catalogs. A catalog revision or the next five-minute cache window triggers a lazy refresh. Named occasions appear only when the eligible inventory contains matches. The displayed order favors the current store product, diversity of matching merchants, and store-specific saves once there is enough evidence. Editable English themes and matching terms live in `scenarios.py`; new listings can activate existing themes without adding a merchant ID. Turning off the occasion control stops scenario selection on the storefront.
 
 ### Rakuten Product Catalog over SFTP
 
@@ -83,7 +85,7 @@ The retailer button opens a normal browser tab at `/v1/go` on the BuyGet domain.
 
 For the BuyGet site, use the registered domain at `https://basturma.kiev.ua/buyget/`. Confirm the channel and advertiser placement permissions for WooCommerce subdomains or customer storefronts before enabling live retailer buttons there. Keep the external retailer checkout in a top-level tab. Use Rakuten reporting to validate the click and any conversion attribution separately. [Rakuten marketing channel and website tracking](https://pubhelp.rakutenadvertising.com/hc/en-us/articles/10973855060749-Track-Link-Performance-on-Websites) · [Rakuten link test](https://pubhelp.rakutenadvertising.com/hc/en-us/articles/4402564419085-Test-Affiliate-Links)
 
-For WooCommerce test stores, the optional pilot consent checkbox enables browser events and the first-party cart event queue for the current tab. Production shops should connect their consent manager to `BuyGet.setConsent`. The native WooCommerce hooks report successful add, remove and quantity-change operations. The checkout route records entry separately. Starting checkout, clicking through from a saved collection and completing payment are distinct events.
+Analytics is enabled by default and managed in Store settings and Connected products. The Connected products list records product metadata independently of visitor analytics. The WooCommerce hooks report successful add, remove and quantity-change operations. The checkout route records entry separately. Starting checkout, clicking through from a saved collection and completing payment are distinct events.
 
 ## Catalog scenarios and Giftcards
 
@@ -97,7 +99,7 @@ To publish an offer after verifying it, preview a saved rule in the operator con
 
 ## Events and deployment
 
-Call `BuyGet.setConsent(true)` through your consent manager and `BuyGet.setConsent(false)` after withdrawal. The SDK announces `buyget:ready`. Call `BuyGet.track("product_added_to_cart", {quantity: 1})` after a successful cart operation, and `BuyGet.track("product_removed_from_cart")` or `BuyGet.track("checkout_started")` at the corresponding steps. Mark supported interactions such as `data-buyget-action="description_opened"` or call `BuyGet.track("product_action", {action: "variant_selected"})`.
+The SDK announces `buyget:ready`. Call `BuyGet.track("product_added_to_cart", {quantity: 1})` after a successful cart operation, and `BuyGet.track("product_removed_from_cart")` or `BuyGet.track("checkout_started")` at the corresponding steps. Mark supported interactions such as `data-buyget-action="description_opened"` or call `BuyGet.track("product_action", {action: "variant_selected"})`.
 
 Send confirmed orders to `POST /v1/server-events?site=SITE` using the site's private Bearer key. Include version 1, type purchase_completed, event_id, order_id, currency, revenue and items with product_id and quantity. The WooCommerce plugin queues this after payment through Action Scheduler when the merchant's consent integration allows it via `buyget_order_analytics_consent`.
 

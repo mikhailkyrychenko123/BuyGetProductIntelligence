@@ -13,7 +13,6 @@ function buyget_register_settings() {
 	register_setting( 'buyget_connection', 'buyget_endpoint', array( 'sanitize_callback' => 'esc_url_raw' ) );
 	register_setting( 'buyget_connection', 'buyget_site_id', array( 'sanitize_callback' => 'sanitize_text_field' ) );
 	register_setting( 'buyget_connection', 'buyget_server_key', array( 'sanitize_callback' => 'buyget_sanitize_server_key' ) );
-	register_setting( 'buyget_connection', 'buyget_pilot_consent', array( 'sanitize_callback' => 'rest_sanitize_boolean' ) );
 }
 
 function buyget_sanitize_server_key( $value ) {
@@ -54,10 +53,6 @@ function buyget_settings_page() {
 					<td><input id="buyget_site_id" name="buyget_site_id" class="regular-text" value="<?php echo esc_attr( get_option( 'buyget_site_id' ) ); ?>"></td></tr>
 				<tr><th><label for="buyget_server_key">Server event key</label></th>
 					<td><input id="buyget_server_key" name="buyget_server_key" type="password" autocomplete="new-password" class="regular-text"></td></tr>
-				<tr><th>Pilot analytics</th><td>
-					<input type="hidden" name="buyget_pilot_consent" value="0">
-					<label><input type="checkbox" name="buyget_pilot_consent" value="1" <?php checked( get_option( 'buyget_pilot_consent' ) ); ?>> Show an opt-in checkbox on test product pages</label>
-				</td></tr>
 			</table>
 			<?php submit_button(); ?>
 		</form>
@@ -83,11 +78,9 @@ function buyget_product_mount() {
 	}
 	$rendered = true;
 	$image = $product->get_image_id() ? wp_get_attachment_image_url( $product->get_image_id(), 'woocommerce_thumbnail' ) : '';
-	$mount = sprintf( '<div id="buyget-offers" data-buyget-product-id="%s" data-buyget-product-title="%s" data-buyget-product-url="%s" data-buyget-checkout-url="%s" data-buyget-product-image="%s"></div>',
-		esc_attr( $product->get_id() ), esc_attr( $product->get_name() ), esc_url( $product->get_permalink() ), esc_url( wc_get_checkout_url() ), esc_url( $image ) );
-	if ( get_option( 'buyget_pilot_consent' ) ) {
-		$mount = '<label><input type="checkbox" data-buyget-analytics-consent> Allow BuyGet pilot analytics</label>' . $mount;
-	}
+	$mount = sprintf( '<div id="buyget-offers" data-buyget-product-id="%s" data-buyget-product-title="%s" data-buyget-product-url="%s" data-buyget-checkout-url="%s" data-buyget-product-image="%s" data-buyget-product-price="%s" data-buyget-product-currency="%s"></div>',
+		esc_attr( $product->get_id() ), esc_attr( $product->get_name() ), esc_url( $product->get_permalink() ), esc_url( wc_get_checkout_url() ), esc_url( $image ),
+		esc_attr( $product->get_price() ), esc_attr( get_woocommerce_currency() ) );
 	return $mount;
 }
 
@@ -109,9 +102,6 @@ function buyget_sdk_attributes( $attributes ) {
 	if ( isset( $attributes['id'] ) && 'buyget-intelligence-js' === $attributes['id'] ) {
 		$attributes['data-site'] = get_option( 'buyget_site_id', '' );
 		$attributes['data-buyget-cart-events'] = WC_AJAX::get_endpoint( 'buyget_cart_events' );
-		if ( get_option( 'buyget_pilot_consent' ) ) {
-			$attributes['data-buyget-pilot-consent'] = '1';
-		}
 		if ( is_checkout() && ! is_order_received_page() ) {
 			$attributes['data-buyget-checkout'] = '1';
 		}

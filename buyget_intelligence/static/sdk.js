@@ -8,7 +8,8 @@
   const cartEventsEndpoint = script.dataset.buygetCartEvents;
   const productActions = new Set(["image_opened", "video_played", "variant_selected", "description_opened",
     "specifications_opened", "reviews_opened", "wishlist_added", "wishlist_removed", "share_clicked"]);
-  const pageEvents = new Set(["page_viewed", "page_engagement", "scroll_depth", "search_results_viewed", "checkout_started"]);
+  const pageEvents = new Set(["page_viewed", "page_engagement", "scroll_depth", "search_results_viewed", "checkout_started",
+    "collection_opened", "retailer_tabs_requested"]);
   let settings;
   let product;
   let mount;
@@ -17,6 +18,8 @@
   let shown = new Set();
   const collection = new Map();
   let collectionView;
+  let collectionPanel;
+  let collectionTab;
   let activeScenario = "";
   let scenarioRequest = 0;
   let session = "";
@@ -41,7 +44,7 @@
   }
 
   function send(type, fields = {}) {
-    if (!consent || settings?.analytics_enabled === false || (!product && !fields.product_id && !pageEvents.has(type)) || !session) return Promise.resolve(null);
+    if (!consent || settings?.analytics_enabled === false || product?.analytics === false || (!product && !fields.product_id && !pageEvents.has(type)) || !session) return Promise.resolve(null);
     const event = {version: 1, event_id: crypto.randomUUID(), session_id: session, type, product_id: product?.id || "",
       ...(activeScenario && {scenario: activeScenario}), ...fields};
     return api("events", {}, {
@@ -148,7 +151,7 @@
 
   function restoreCollection() {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(storageKey + ":collection") || "[]");
+      const saved = JSON.parse(localStorage.getItem(storageKey + ":collection") || sessionStorage.getItem(storageKey + ":collection") || "[]");
       if (!Array.isArray(saved)) return;
       for (const item of saved.slice(0, 25)) {
         if (!item || typeof item.id !== "string" || item.id.length > 160 || typeof item.title !== "string" ||
@@ -167,9 +170,19 @@
         id: item.id, title: item.title, type: item.type, productId: item.productId, scenario: item.scenario,
         ...(item.type === "own" && {url: item.url, image: item.image}),
       }));
-      sessionStorage.setItem(storageKey + ":collection", JSON.stringify(snapshots));
+      localStorage.setItem(storageKey + ":collection", JSON.stringify(snapshots));
+      sessionStorage.removeItem(storageKey + ":collection");
     } catch { /* Collection remains usable in memory when storage is unavailable. */ }
     renderCollection();
+    const width = Math.min(360, innerWidth * .25);
+    const cartEdge = document.querySelector("form.cart, [data-buyget-purchase-controls]")?.getBoundingClientRect().right
+      ?? mount?.getBoundingClientRect().right ?? innerWidth;
+    if (collectionPanel && collection.size && settings.saved_panel !== "manual" &&
+        innerWidth >= 1200 && cartEdge < innerWidth - width && !script.dataset.buygetCheckout) {
+      try {
+        if (!localStorage.getItem(storageKey + ":drawer-seen")) openCollectionPanel();
+      } catch { /* Open via the tab when storage is unavailable. */ }
+    }
     mount?.dispatchEvent(new Event("buyget:collection-update"));
   }
 
@@ -183,7 +196,7 @@
         if (!record) continue;
         const affiliate = /^https?:\/\/[^\s]+$/i.test(offer.affiliate_url || "") ? offer.affiliate_url : "";
         Object.assign(record, {title: offer.title, price: offer.price, currency: offer.currency,
-          image: safeImage(offer.image_url), url: affiliate, available: true});
+          image: safeImage(offer.image_url), url: affiliate, merchant: offer.merchant, available: true});
       }
       renderCollection();
     } catch { /* Do not restore stale retailer links when the catalog is unavailable. */ }
@@ -215,7 +228,9 @@
 
   function renderCollection() {
     if (!collectionView) return;
-    collectionView.replaceChildren(element("summary", `Saved collection (${collection.size})`));
+    collectionTab.textContent = `Saved finds (${collection.size})`;
+    collectionTab.hidden = !collection.size || !collectionPanel.hidden;
+    collectionView.replaceChildren();
     if (!collection.size) {
       collectionView.append(element("p", "Save a product or an offer to start your collection."));
       return;
@@ -243,7 +258,7 @@
           }
           row.append(image);
         }
-        const link = element(item.url ? "a" : "span", item.title);
+        const link = element(item.url ? "a" : "span", type === "partner" && item.url ? "Open retailer ↗" : item.title);
         if (item.url) link.setAttribute("href", item.url);
         if (type === "partner" && item.url) {
           link.target = "_blank";
@@ -255,7 +270,9 @@
         }
         const details = element("div");
         details.className = "buyget-saved-details";
+        if (type === "partner" && item.url) details.append(element("strong", item.title));
         details.append(link);
+        if (item.merchant) details.append(element("small", item.merchant));
         if (item.price) details.append(element("small", formatPrice(item)));
         if (item.type === "partner" && item.available === false) details.append(element("small", "Offer currently unavailable"));
         const remove = element("button", "Remove");
@@ -271,7 +288,19 @@
         list.append(row);
       }
     }
-    if (product.checkoutUrl && [...collection.values()].some((row) => row.type === "own")) {
+    const links = [...collection.values()].filter((row) => row.type === "partner" && row.url);
+    if (links.length > 1 && !script.dataset.buygetCheckout) {
+      const all = element("button", `Open ${Math.min(links.length, 3)} retailer tabs`);
+      all.type = "button";
+      all.addEventListener("click", () => {
+        send("retailer_tabs_requested", {collection_size: Math.min(links.length, 3)});
+        for (const item of links.slice(0, 3)) {
+          window.open(item.url, "_blank", "noopener,noreferrer");
+        }
+      });
+      collectionView.append(all, element("small", "If your browser blocks tabs, open each retailer above."));
+    }
+    if (product?.checkoutUrl && [...collection.values()].some((row) => row.type === "own")) {
       const checkout = element("a", "Go to this store’s checkout");
       checkout.href = product.checkoutUrl;
       checkout.className = "buyget-checkout-link";
@@ -279,6 +308,66 @@
         {collection_size: Math.min(collection.size, 200), placement: "collection"}));
       collectionView.append(element("p", "Add store items to the store’s cart before checkout."), checkout);
     }
+  }
+
+  function openCollectionPanel() {
+    if (!collectionPanel.hidden) return;
+    collectionPanel.hidden = false;
+    collectionTab.hidden = true;
+    collectionTab.setAttribute("aria-expanded", "true");
+    renderCollection();
+    refreshSavedOffers();
+    try { localStorage.setItem(storageKey + ":drawer-seen", "1"); } catch { /* Storage can be disabled. */ }
+    send("collection_opened", {collection_size: collection.size});
+  }
+
+  function ensureWidgetStyles() {
+    if (document.querySelector("link[data-buyget-styles]")) return;
+    const stylesheet = element("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = `${base}/widget.css`;
+    stylesheet.dataset.buygetStyles = "";
+    document.head.append(stylesheet);
+  }
+
+  function offerLoading(message) {
+    ensureWidgetStyles();
+    const status = element("div");
+    status.className = "buyget-offer-loading";
+    status.setAttribute("role", "status");
+    const logo = element("span");
+    logo.className = "buyget-loading-mark";
+    logo.setAttribute("aria-hidden", "true");
+    status.append(logo, document.createTextNode(message));
+    return status;
+  }
+
+  function mountCollectionPanel() {
+    ensureWidgetStyles();
+    collectionPanel = element("aside");
+    collectionPanel.className = "buyget-widget buyget-saved-panel";
+    collectionPanel.hidden = true;
+    collectionPanel.setAttribute("aria-label", "Saved partner finds");
+    const close = element("button", "Close");
+    close.type = "button";
+    close.addEventListener("click", () => {
+      collectionPanel.hidden = true;
+      collectionTab.setAttribute("aria-expanded", "false");
+      renderCollection();
+      if (!collectionTab.hidden) collectionTab.focus();
+    });
+    collectionPanel.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close.click();
+    });
+    collectionView = element("div");
+    collectionPanel.append(close, element("h2", "Saved partner finds"), element("p", "Partner items are purchased separately."), collectionView);
+    collectionTab = element("button");
+    collectionTab.className = "buyget-saved-tab";
+    collectionTab.type = "button";
+    collectionTab.setAttribute("aria-expanded", "false");
+    collectionTab.addEventListener("click", openCollectionPanel);
+    document.body.append(collectionTab, collectionPanel);
+    renderCollection();
   }
 
   function formatPrice(item) {
@@ -334,7 +423,7 @@
     price.className = "buyget-offer-price";
     const merchant = element("small");
     const availability = element("small");
-    const terms = group.gift_card ? element("details") : null;
+    const terms = group.gift_card ? element("dialog") : null;
     const promotion = group.gift_card ? element("details") : null;
     const link = element("a", "Visit retailer");
     link.className = "buyget-retailer-link";
@@ -357,7 +446,8 @@
       if (!saved && collection.size >= 25) return;
       if (saved) collection.delete(offer.id);
       else collection.set(offer.id, {type: "partner", title: group.title, url: offer.affiliate_url, id: offer.id,
-        productId: product.id, price: offer.price, currency: offer.currency, scenario: activeScenario, image: safeImage(offer.image_url), available: true});
+        productId: product.id, price: offer.price, currency: offer.currency, merchant: offer.merchant,
+        scenario: activeScenario, image: safeImage(offer.image_url), available: true});
       send(saved ? "collection_item_removed" : "collection_item_saved", {offer_id: offer.id, placement: "carousel"});
       label();
       collectionChanged();
@@ -396,11 +486,22 @@
     }
     function updateTerms() {
       const details = offer.card_details || group.card_details || {};
-      terms.replaceChildren(element("summary", "Where to use"));
-      if (details.market) terms.append(element("p", `Catalog market: ${details.market}`));
-      if (details.brand) terms.append(element("p", `Brand: ${details.brand}`));
+      terms.replaceChildren(element("h3", "Where to use"), element("p", group.title));
+      const close = element("button", "Close");
+      close.type = "button";
+      close.className = "buyget-terms-close";
+      close.autofocus = true;
+      close.addEventListener("click", () => terms.close());
+      terms.append(close);
+      const facts = element("dl");
+      for (const [label, value] of [["Catalog market", details.market], ["Brand", details.brand]]) {
+        if (value) facts.append(element("dt", label), element("dd", value));
+      }
+      if (facts.childElementCount) terms.append(facts);
       if (details.retailers?.length) {
-        terms.append(element("p", "Listed redemption brands"), element("p", details.retailers.join(" · ")));
+        const brands = element("ul");
+        for (const retailer of details.retailers) brands.append(element("li", retailer));
+        terms.append(element("h4", "Listed redemption brands"), brands);
       } else if (details.description) terms.append(element("p", details.description));
       if (details.terms_url) {
         const source = element("a", "Official card terms");
@@ -413,8 +514,17 @@
       terms.append(element("p", "Check the named brand and card terms. Multi-brand cards may require exchanging the card for a participating retailer’s eGift."));
     }
     if (terms) {
-      terms.addEventListener("toggle", () => { if (terms.open) send("offer_terms_opened", {offer_id: offer.id}); });
-      row.append(terms);
+      terms.className = "buyget-terms-dialog";
+      terms.setAttribute("aria-label", `Where to use ${group.title}`);
+      const trigger = element("button", "Where to use");
+      trigger.type = "button";
+      trigger.className = "buyget-terms-trigger";
+      trigger.setAttribute("aria-haspopup", "dialog");
+      trigger.addEventListener("click", () => {
+        terms.showModal();
+        send("offer_terms_opened", {offer_id: offer.id});
+      });
+      row.append(trigger, terms);
     }
     function updatePromotion() {
       const info = offer.promotion;
@@ -435,7 +545,8 @@
       promotion.addEventListener("toggle", () => { if (promotion.open) send("offer_promotion_opened", {offer_id: offer.id}); });
       row.append(promotion);
     }
-    row.append(toggle, link);
+    if (settings.saved_panel !== "off") row.append(toggle);
+    if (settings.layout !== "strip" || settings.saved_panel === "off") row.append(link);
     update();
     mount.addEventListener("buyget:collection-update", label, {signal: renderListeners.signal});
     return row;
@@ -497,19 +608,12 @@
   }
 
   function render(result) {
-    const collectionWasOpen = collectionView?.open;
     mount.replaceChildren();
     renderListeners.abort();
     renderListeners = new AbortController();
     const items = result.offers.map((offer) => offerCard(offer, result.preview)).filter(Boolean);
     if (!items.length && !result.scenarios?.length) return;
-    if (!document.querySelector("link[data-buyget-styles]")) {
-      const stylesheet = element("link");
-      stylesheet.rel = "stylesheet";
-      stylesheet.href = `${base}/widget.css`;
-      stylesheet.dataset.buygetStyles = "";
-      document.head.append(stylesheet);
-    }
+    ensureWidgetStyles();
     const panel = element("section");
     panel.className = "buyget-widget";
     const heading = element("div");
@@ -519,10 +623,18 @@
       : "We may earn a commission from partner links. Each partner handles its own checkout."));
     panel.append(heading);
     if (result.scenarios?.length) {
-      const label = element("label", "What are you shopping for?");
+      const label = element("label", "Shop by occasion");
       const select = element("select");
-      for (const option of [{id: "", label: "Explore partner picks"}, ...result.scenarios]) {
-        const choice = element("option", option.label);
+      const placeholder = element("option", "Explore partner picks");
+      placeholder.value = "";
+      placeholder.disabled = true;
+      placeholder.hidden = true;
+      select.append(placeholder);
+      for (const option of result.scenarios) {
+        const icons = {"movie-night": "🎬", "pizza-night": "🍕", "party-night": "🎉", "dry-party": "🎉",
+          "weekend-trip": "🧳", "game-night": "🎲", "coffee-break": "☕", "book-lover": "📚",
+          "gift-choice": "🎁", "cozy-night": "🌙", "new-home": "🏠", "dinner-out": "🍽"};
+        const choice = element("option", `${icons[option.id] || (option.id ? "✦" : "◇")}  ${option.label}`);
         choice.value = option.id;
         select.append(choice);
       }
@@ -532,26 +644,38 @@
         const pending = ++scenarioRequest;
         const current = generation;
         select.disabled = true;
+        const spinner = offerLoading("Updating the selection…");
+        label.after(spinner);
         try {
           const updated = await api("offers", {product: product.id, scenario});
           if (current !== generation || pending !== scenarioRequest) return;
-          activeScenario = scenario;
-          if (scenario) send("scenario_selected");
+          activeScenario = updated.scenario || "";
+          if (activeScenario) send("scenario_selected");
           render(updated);
           mount.querySelector(".buyget-widget select")?.focus();
         } catch {
           select.value = activeScenario;
         } finally {
+          spinner.remove();
           select.disabled = false;
         }
       });
       label.append(select);
       panel.append(label);
+      if (result.scenario) {
+        const reset = element("button", "Reset occasion");
+        reset.type = "button";
+        reset.addEventListener("click", () => {
+          select.value = "";
+          select.dispatchEvent(new Event("change"));
+        });
+        panel.append(reset);
+      }
     }
     const actions = element("div");
     actions.className = "buyget-widget-actions";
     const ownKey = `own:${product.id}`;
-    if (product.title) {
+    if (product.title && collectionPanel) {
       const save = element("button");
       save.type = "button";
       const update = () => {
@@ -578,23 +702,20 @@
     const updateCollectionButton = () => { openCollection.hidden = !collection.size; };
     updateCollectionButton();
     openCollection.addEventListener("click", () => {
-      if (!collectionView) return;
-      if (!collectionView.open) send("collection_opened", {collection_size: collection.size});
-      collectionView.open = true;
-      collectionView.scrollIntoView({block: "nearest"});
-      collectionView.firstElementChild?.focus({preventScroll: true});
+      openCollectionPanel();
     });
     mount.addEventListener("buyget:collection-update", updateCollectionButton, {signal: renderListeners.signal});
-    actions.append(openCollection);
+    if (collectionPanel) actions.append(openCollection);
     panel.append(actions);
     let list = element("p", "No matching offers are available for this scenario.");
     if (items.length && settings.layout === "carousel") list = carousel(items);
     else if (items.length) {
       list = element("ul");
-      list.className = settings.layout === "comparison" ? "buyget-offer-grid buyget-comparison" : "buyget-offer-grid buyget-set";
-      const heading = element("h4", settings.layout === "comparison" ? "Compare partner offers" : "Complete the set");
+      list.className = settings.layout === "comparison" ? "buyget-offer-grid buyget-comparison"
+        : settings.layout === "strip" ? "buyget-offer-grid buyget-strip" : "buyget-offer-grid buyget-set";
+      const heading = element("h4", settings.layout === "comparison" ? "Compare partner offers" : settings.layout === "strip" ? "Style it with" : "Complete the set");
       panel.append(heading);
-      list.append(...(settings.layout === "bundle" ? items.slice(0, 4) : items));
+      list.append(...(settings.layout === "bundle" ? items.slice(0, 4) : settings.layout === "strip" ? items.slice(0, 2) : items));
     }
     if (result.bundle) {
       const bundle = element("details");
@@ -609,14 +730,6 @@
     } else {
       panel.append(list);
     }
-    collectionView = element("details");
-    collectionView.open = Boolean(collectionWasOpen);
-    collectionView.addEventListener("click", (event) => {
-      if (event.target === collectionView.firstElementChild && !collectionView.open) {
-        send("collection_opened", {collection_size: Math.min(collection.size, 200)});
-      }
-    });
-    panel.append(collectionView);
     renderCollection();
     mount.append(panel);
     trackVisible();
@@ -627,6 +740,8 @@
     if (declared?.dataset.buygetProductId) return {
       id: declared.dataset.buygetProductId, title: declared.dataset.buygetProductTitle || document.querySelector("h1")?.textContent,
       image: declared.dataset.buygetProductImage,
+      price: declared.dataset.buygetProductPrice || document.querySelector('meta[property="product:price:amount"]')?.content,
+      currency: declared.dataset.buygetProductCurrency || document.querySelector('meta[property="product:price:currency"]')?.content,
       url: declared.dataset.buygetProductUrl, checkoutUrl: declared.dataset.buygetCheckoutUrl,
     };
     if (settings.platform === "woocommerce") return null;
@@ -640,8 +755,13 @@
         const match = candidates(JSON.parse(schema.textContent)).find((entry) =>
           [entry["@type"]].flat().some((type) => typeof type === "string" && /(?:^|\/)Product$/.test(type)) &&
           (entry.sku || entry.productID));
-        if (match) return {id: String(match.sku || match.productID), title: match.name, url: match.url,
-          image: Array.isArray(match.image) ? match.image[0] : match.image};
+        if (match) {
+          const offer = [match.offers].flat().find(Boolean);
+          const image = [match.image].flat().find(Boolean);
+          return {id: String(match.sku || match.productID), title: match.name, url: match.url,
+            image: typeof image === "string" ? image : image?.url || image?.contentUrl,
+            price: offer?.price ?? offer?.lowPrice, currency: offer?.priceCurrency};
+        }
       } catch { /* Invalid markup on this page. */ }
     }
     return null;
@@ -659,21 +779,39 @@
     renderListeners.abort();
     observer?.disconnect();
     mount?.replaceChildren();
-    collectionView = null;
     product = next && next.length <= 160 ? {id: next, title: typeof value.title === "string" ? value.title.slice(0, 160) : "",
       url: ownUrl(value.url) || ownUrl(location.pathname), checkoutUrl: ownUrl(value.checkoutUrl), image: safeImage(value.image)} : null;
     shown = new Set();
+    let widgetEnabled = true;
+    if (product && mount) {
+      product.analytics = false;
+      try {
+        const flags = await api("product", {}, {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({id: product.id, title: product.title, url: product.url, image: product.image,
+            price: value.price == null ? "" : String(value.price), currency: value.currency})});
+        if (current !== generation) return;
+        product.analytics = flags.analytics !== 0;
+        widgetEnabled = flags.widget !== 0;
+      } catch { if (current !== generation) return; }
+    }
+    setConsent(settings.analytics_enabled !== false && product?.analytics !== false);
     once("page_viewed");
     if (!product) return;
     once("product_viewed");
-    if (!settings.enabled || !mount) return;
+    if (!settings.enabled || !mount || !widgetEnabled) return;
+    const spinner = offerLoading("Finding partner offers…");
+    mount.append(spinner);
     try {
       const result = await api("offers", {product: product.id});
       if (current === generation) render(result);
     } catch { /* Keep the merchant's page usable while BuyGet is unavailable. */ }
+    finally { spinner.remove(); }
   }
 
   function setConsent(granted) {
+    if (granted !== true && cartEventsEndpoint) {
+      document.cookie = "buyget_cart_analytics=; Path=/; Max-Age=0; SameSite=Lax";
+    }
     if (granted === true && !consent && typeof crypto.randomUUID === "function") {
       try {
         session = sessionStorage.getItem(storageKey) || crypto.randomUUID();
@@ -693,7 +831,6 @@
       trackVisible();
     } else if (granted !== true && consent) {
       observer?.disconnect();
-      if (cartEventsEndpoint) document.cookie = "buyget_cart_analytics=; Path=/; Max-Age=0; SameSite=Lax";
       try { sessionStorage.removeItem(storageKey); } catch { /* Restricted storage. */ }
       consent = false;
       session = "";
@@ -710,8 +847,15 @@
       settings = {...settings, layout: script.dataset.previewLayout};
     }
     restoreCollection();
+    if (settings.saved_panel !== "off") mountCollectionPanel();
     refreshSavedOffers();
     try { mount = document.querySelector(settings.mount); } catch { /* Invalid storefront selector. */ }
+    if (mount && settings.platform === "woocommerce") {
+      const cart = mount.closest(".summary")?.querySelector("form.cart");
+      if (cart && !cart.contains(mount) && (mount.compareDocumentPosition(cart) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        cart.after(mount);
+      }
+    }
     const detected = detectProduct();
     const challenge = new URL(location.href).searchParams.get("buyget_check");
     if (challenge && /^[A-Za-z0-9_-]{20,80}$/.test(challenge)) {
@@ -751,19 +895,6 @@
     },
   };
   if (cartEventsEndpoint) {
-    const checkbox = document.querySelector("[data-buyget-analytics-consent]");
-    let pilotConsent = false;
-    if (script.dataset.buygetPilotConsent) {
-      try { pilotConsent = sessionStorage.getItem(storageKey + ":pilot-consent") === "true"; } catch {}
-    }
-    if (checkbox) {
-      checkbox.checked = pilotConsent;
-      checkbox.addEventListener("change", () => {
-        try { sessionStorage.setItem(storageKey + ":pilot-consent", String(checkbox.checked)); } catch {}
-        setConsent(checkbox.checked);
-      });
-    }
-    if (pilotConsent) setConsent(true);
     if (window.jQuery) window.jQuery(document.body).on("added_to_cart.buyget removed_from_cart.buyget", syncNativeCart);
     document.body.addEventListener("wc-blocks_added_to_cart", syncNativeCart);
     document.body.addEventListener("wc-blocks_removed_from_cart", syncNativeCart);

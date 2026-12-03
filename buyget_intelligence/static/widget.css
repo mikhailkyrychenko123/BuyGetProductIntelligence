@@ -60,3 +60,43 @@
 .buyget-widget .buyget-comparison .buyget-offer { display: grid; grid-template-columns: minmax(3rem, 5rem) 1fr; align-items: center; }
 .buyget-widget .buyget-comparison .buyget-offer-media { grid-row: span 3; min-height: auto; }
 .buyget-widget .buyget-set .buyget-offer { background: #fff9ee; border-color: #ecdcb9; }
+.buyget-widget .buyget-offer .buyget-terms-trigger { background: #fff6df; color: #543b1b; border-color: #dbc399; }
+.buyget-widget .buyget-terms-dialog:not([open]) { display: none; }
+.buyget-widget .buyget-terms-dialog { position: fixed; inset: 0; box-sizing: border-box; margin: auto;
+  width: min(29rem, calc(100% - 2rem)); max-height: 85vh; padding: 1.25rem;
+  overflow: auto; color: #24201c; background: #fffaf1; border: 1px solid #dbc399;
+  border-radius: 1rem; box-shadow: 0 18px 60px #24201c45; font-size: .95rem; line-height: 1.5; }
+.buyget-widget .buyget-terms-dialog::backdrop { background: #24201c80; }
+.buyget-widget .buyget-terms-dialog h3 { padding-inline-end: 4.5rem; font-size: 1.25rem; }
+.buyget-widget .buyget-terms-dialog p { margin: .65rem 0; }
+.buyget-widget .buyget-terms-dialog dl { display: grid; grid-template-columns: max-content minmax(0, 1fr);
+  gap: .35rem .85rem; margin: .85rem 0; padding: .75rem; border-radius: .6rem; background: #fff0ce; }
+.buyget-widget .buyget-terms-dialog dt { font-weight: 650; }
+.buyget-widget .buyget-terms-dialog dd { margin: 0; }
+.buyget-widget .buyget-terms-dialog a { color: #68441b; text-decoration: underline; }
+.buyget-widget .buyget-terms-dialog .buyget-terms-close { position: absolute; inset: .85rem .85rem auto auto;
+  width: auto; min-height: 2rem; padding: .25rem .65rem; }
+.buyget-widget { background: #fcf7ee; color: #302417; border-color: #e1d3bc; }
+.buyget-widget .buyget-widget-heading { background: transparent; color: #302417; padding: 0; }
+.buyget-widget .buyget-widget-heading p { color: #665742; }
+.buyget-widget > label select { background: #fff7e5; border-color: #c5a16a; }
+.buyget-widget ul.buyget-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.buyget-widget .buyget-strip .buyget-offer { background: #fff9ee; border-color: #eadcc3; }
+.buyget-saved-tab { position: fixed; inset: 45% 0 auto auto; z-index: 1000; padding: .65rem .75rem;
+  background: #422e1c; color: #fffaf0; border: 1px solid #ac8248; border-radius: .6rem 0 0 .6rem; cursor: pointer; }
+.buyget-saved-panel { position: fixed; box-sizing: border-box; z-index: 1001; inset: 1rem 1rem 1rem auto;
+  width: min(22.5rem, 25vw); margin: 0; overflow: auto; overscroll-behavior: contain; box-shadow: 0 1rem 3rem #39291440; }
+.buyget-saved-panel > button:first-child { float: right; margin: 0 0 .5rem .5rem; }
+.buyget-saved-panel .buyget-saved-details { display: grid; }
+.buyget-saved-panel[hidden], .buyget-saved-tab[hidden] { display: none !important; }
+@media (max-width: 800px) {
+  .buyget-saved-panel { inset: auto .5rem .5rem; width: auto; max-height: 65vh; }
+  .buyget-saved-tab { inset: auto .5rem 22vh auto; border-radius: .6rem; }
+}
+.buyget-loading-mark { display: inline-block; position: relative; width: 2rem; height: 2rem; flex: 0 0 2rem;
+  border-radius: 50%; background: #fff8ec url("https://app.basturma.kiev.ua/marketing/buyget-logo.png") center / 1.35rem no-repeat; }
+.buyget-loading-mark::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #ead7b2;
+  border-top-color: #9a631e; animation: buyget-orbit .9s linear infinite; }
+@keyframes buyget-orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .buyget-loading-mark::after { animation: none; } }
+.buyget-offer-loading { display: flex; align-items: center; gap: .55rem; padding: .6rem; color: #543b1b; font: inherit; }
