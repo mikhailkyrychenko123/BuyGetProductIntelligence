@@ -420,7 +420,19 @@ button.portfolio-store-link:hover { text-decoration: underline; }
 .layout-product-colors { display: flex; gap: .6rem; flex-wrap: wrap; }
 .layout-live-demo { display: inline-flex; background: #181818; color: white; padding: .55rem .9rem; text-decoration: none; }
 @media (max-width:620px) { .layout-product-page { grid-template-columns: minmax(0,1fr); } .layout-product-photo { width: min(10rem, 100%); aspect-ratio: 465 / 530; } }
-.product-page-row { padding-block: .6rem; border-bottom: 1px solid #e3e9e2; }
+.product-page-row,
+#connectedProducts > .connected-product {
+  margin-block: .65rem;
+  padding: .75rem;
+  border: 1px solid #ddd6ca;
+  border-radius: .65rem;
+  background: #fbf7ee;
+}
+.product-page-row:nth-child(even of .product-page-row:not([hidden])),
+#connectedProducts > .connected-product:nth-child(even of .connected-product:not([hidden])) {
+  background: #f0f5f0;
+  border-color: #d5dfd5;
+}
 .product-page-status { display: flex; align-items: center; gap: .45rem; }
 .product-page-status .buyget-loading-mark { width: 1rem; height: 1rem; flex-basis: 1rem; }
 .product-page-status[hidden], .product-page-status [hidden] { display: none; }
@@ -430,7 +442,15 @@ button.portfolio-store-link:hover { text-decoration: underline; }
 .product-page-input-line > label, .connected-product-filters > label { margin: 0; }
 .product-page-input-line .product-page-actions { margin: 0; }
 .product-page-input-line .connected-product-remove { color: #8c2c20; border-color: #d9a298; background: #fff6f2; }
-.product-page-preview > .connected-product { margin: .35rem 0 .1rem; max-width: none; }
+.product-page-preview > .connected-product {
+  margin: .5rem 0 0;
+  padding: .65rem 0 0;
+  max-width: none;
+  border: 0;
+  border-top: 1px solid #d8d6ca;
+  border-radius: 0;
+  background: transparent;
+}
 .product-page-row[hidden], .connected-product[hidden], #connectedProductPagination[hidden] { display: none; }
 .connected-product-pagination { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .7rem; }
 #connectedProductPagination { display: flex; gap: .45rem; }
