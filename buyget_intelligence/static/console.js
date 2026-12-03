@@ -380,7 +380,7 @@ async function load(id) {
   if (!occasionLibrary) occasionLibrary = await admin("occasion-options");
   const merchant = profile.role === "merchant";
   byId("operatorSecurity").hidden = merchant;
-  byId("giftPromotions").hidden = merchant;
+  byId("giftPromotions").hidden = true;
   byId("merchantCatalogPanel").hidden = !merchant;
   byId("operatorView").hidden = merchant;
   byId("partnersView").hidden = merchant;

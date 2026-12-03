@@ -57,6 +57,8 @@ For WooCommerce, select WooCommerce in Store settings and download the installab
 
 ### Rakuten Product Catalog over SFTP
 
+Release archives for BuyGet must include both top-level directories, `buyget_intelligence` and `rakuten_catalog`. The admin refresh worker lives in `rakuten_catalog/server.py`; packaging only the BuyGet app disables **Start refresh** on the server.
+
 Configure an OpenSSH host alias named `rakuten-catalog` for the BuyGet service account, with unattended authentication and Rakuten's verified host key in that account's known hosts. Set `BUYGET_RAKUTEN_SFTP_SID` in the BuyGet service environment. Optional variables are `BUYGET_RAKUTEN_SFTP_HOST` (alias override) and `BUYGET_RAKUTEN_SFTP_DIR` (remote directory, default `.`).
 
 Use **Partners → Refresh Rakuten data → Check and import SFTP feeds** for an on-demand run. For scheduled refreshes, use the same service account and catalog database to run this command via a systemd timer or cron:
