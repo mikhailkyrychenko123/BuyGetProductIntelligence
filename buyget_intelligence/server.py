@@ -230,16 +230,17 @@ def enabled_catalogs(settings):
     return [value for value in approved if value not in disabled]
 
 
-def shared_rakuten_feeds():
-    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
+def shared_rakuten_feeds(path=None, include_unverified=False):
+    with closing(sqlite3.connect((path or CATALOG).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
         catalog.row_factory = sqlite3.Row
         return [dict(row) for row in catalog.execute("""SELECT p.merchant_id AS mid, p.name,
+            p.advertiser_status='active' AS eligible,
             COUNT(i.item_id) AS products, MAX(i.source_updated_at) AS updated
             FROM active_partners p JOIN storefront_items i
               ON i.network=p.network AND i.merchant_id=p.merchant_id
-            WHERE p.network='rakuten' AND p.advertiser_status='active'
+            WHERE p.network='rakuten' AND (p.advertiser_status='active' OR (? AND p.advertiser_status='unverified'))
               AND i.kind='product' AND i.source='product-catalog'
-            GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""")]
+            GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""", (include_unverified,))]
 
 
 def tracking_url(network, value):
@@ -1360,7 +1361,7 @@ class Handler(BaseHTTPRequestHandler):
                 enabled = set(enabled_catalogs(store_settings))
                 assigned = {value.removeprefix("rakuten:") for value in store_settings["merchants"]}
                 seen = {row[0] for row in db.execute("SELECT mid FROM shared_feed_seen WHERE site_id=?", (target,))}
-                available = {feed["mid"]: feed for feed in shared_rakuten_feeds()}
+                available = {feed["mid"]: feed for feed in shared_rakuten_feeds(include_unverified=True)}
                 # The operator's local-demo workspace holds the shared BuyGet channel.
                 shared_channel = db.execute(
                     "SELECT partners FROM rakuten_workspaces WHERE site_id='local-demo'"
@@ -1371,15 +1372,25 @@ class Handler(BaseHTTPRequestHandler):
                         if relationship["status"] == "active" and relationship.get("advertiser_status") != "inactive":
                             available.setdefault(mid, {"mid": mid, "name": relationship["name"],
                                                        "products": 0, "updated": None})
+                            if not available[mid].get("eligible"):
+                                available[mid]["name"] = relationship["name"]
                 shared_feeds = [
-                    {**feed, "enabled": f"rakuten:{feed['mid']}" in enabled,
+                    {**feed, "enabled": bool(feed.get("eligible")) and f"rakuten:{feed['mid']}" in enabled,
                      "new": feed["mid"] not in seen and feed["mid"] not in assigned}
                     for feed in sorted(available.values(), key=lambda row: row["name"].casefold())
                 ]
+                if store_settings.get("offer_source") == "own":
+                    effective = channel_settings(db, target, store_settings)
+                    own_mids = set(enabled_catalogs(effective))
+                    connected = [{**feed, "enabled": True} for feed in shared_rakuten_feeds(path)
+                                 if f"rakuten:{feed['mid']}" in own_mids] if path and own_mids else []
+                else:
+                    connected = [feed for feed in shared_feeds if feed["enabled"]]
                 return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete,
                                           "offer_source": store_settings.get("offer_source", "shared"),
                                           "sftp_configured": path is not None, "feeds": feed_dates(path),
                                           "shared_feeds": shared_feeds,
+                                          "connected_feeds": connected,
                                           "directory": rakuten_directory(source)})
             if path == "/admin/operator-password" and self.command == "POST":
                 if scope or self.headers.get("Origin") != self.server.base:

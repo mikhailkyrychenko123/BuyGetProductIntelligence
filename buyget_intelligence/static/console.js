@@ -1051,10 +1051,13 @@ for (const button of document.querySelectorAll("[data-rakuten-source]")) {
 function renderSharedRakuten() {
   const output = byId("sharedRakutenRows");
   const query = byId("sharedRakutenSearch").value.trim().toLowerCase();
-  const feeds = (rakutenWorkspace?.shared_feeds || []).filter((row) => `${row.name} ${row.mid}`.toLowerCase().includes(query));
-  if (!feeds.length) { output.textContent = "No shared feeds match."; return; }
+  const global = byId("sharedRakutenView").value === "shared";
+  const feeds = (rakutenWorkspace?.[global ? "shared_feeds" : "connected_feeds"] || [])
+    .filter((row) => `${row.name} ${row.mid}`.toLowerCase().includes(query));
+  if (!feeds.length) { output.textContent = global ? "No shared feeds match." : "No active feeds match for this store."; return; }
   const list = table(["Advertiser", "MID", "Snapshot products", "Latest snapshot", "Status"], feeds.map(
-    (row) => [row.name, row.mid, row.products, row.updated || "—", !row.products ? "Feed not imported" : row.enabled ? "Connected" : ""]
+    (row) => [row.name, row.mid, row.products, row.updated || "—", row.enabled && (!global || rakutenWorkspace.offer_source === "shared") ? "Connected"
+      : !row.products ? "Feed not imported" : !row.eligible ? "Imported · verification required" : "Available"]
   ));
   const site = rakutenSite();
   feeds.forEach((feed, index) => {
@@ -1078,8 +1081,8 @@ function renderSharedRakuten() {
       });
       cell.append(button);
     };
-    if (rakutenWorkspace.offer_source !== "shared") return;
-    if (feed.new && feed.products) {
+    if (!global || rakutenWorkspace.offer_source !== "shared" || !feed.eligible) return;
+    if (feed.new) {
       row.cells[0].replaceChildren();
       addAction(row.cells[0], `${feed.name} · New`, "shared-seen");
       row.cells[0].firstChild.classList.add("new-shared-feed");
@@ -1087,10 +1090,12 @@ function renderSharedRakuten() {
     if (feed.products && !feed.enabled) addAction(row.cells[4], "Add feed", "shared-add");
   });
   const summary = document.createElement("p");
-  summary.textContent = `${feeds.length} active partners · ${feeds.filter((feed) => feed.products > 0).length} imported feeds`;
+  summary.textContent = global ? `${feeds.length} partners · ${feeds.filter((feed) => feed.products > 0).length} imported feeds`
+    : `${feeds.length} active feeds · ${rakutenWorkspace.offer_source === "own" ? "Your Rakuten channel" : "Shared BuyGet feeds"}`;
   output.replaceChildren(summary, list);
 }
 byId("sharedRakutenSearch").addEventListener("input", renderSharedRakuten);
+byId("sharedRakutenView").addEventListener("change", renderSharedRakuten);
 
 const rakutenRegions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], {type: "region"}) : null;
 function matchesShipping(value, query) {
@@ -1544,6 +1549,8 @@ async function loadPromotions() {
 
 const showError = (error) => { byId("message").textContent = error.message; };
 byId("sites").addEventListener("change", () => {
+  byId("sharedRakutenView").value = "connected";
+  byId("sharedRakutenSearch").value = "";
   if (!byId("sites").value) showView("configuration");
   select().catch(showError);
 });

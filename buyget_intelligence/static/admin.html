@@ -226,7 +226,11 @@
       <section id="rakutenSharedSource">
         <h3>Shared BuyGet assortment</h3>
         <p>New stores can preview these feeds without a Rakuten account. Live retailer links require an approved placement.</p>
-        <label>Find a shared feed<input id="sharedRakutenSearch" type="search" placeholder="Advertiser name or MID"></label>
+        <label>Feed list<select id="sharedRakutenView">
+          <option value="connected">Active feeds for this store</option>
+          <option value="shared">Global BuyGet catalog</option>
+        </select></label>
+        <label>Find a feed<input id="sharedRakutenSearch" type="search" placeholder="Advertiser name or MID"></label>
         <div id="sharedRakutenRows" aria-live="polite"></div>
         <button type="button" id="useSharedRakuten" hidden>Review switch to shared feeds</button>
       </section>
@@ -264,7 +268,7 @@
       <label>Show<select id="rakutenFilter">
         <option value="all">All advertisers</option><option value="pending">Pending in Rakuten</option>
         <option value="not-applied">No recorded application</option><option value="unknown">Status unknown</option>
-        <option value="active">Active partnerships</option>
+        <option value="active">Active Rakuten partnerships</option>
       </select></label>
       <div class="overview-controls">
         <label>Program market<select id="rakutenMarket"><option value="">All markets</option></select></label>
