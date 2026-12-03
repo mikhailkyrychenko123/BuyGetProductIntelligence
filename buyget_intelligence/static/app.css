@@ -319,3 +319,26 @@ button.store-removal { background: #fff3ef; color: #8e2418; border-color: #c77d7
 button.portfolio-store-link { text-align: left; background: transparent; color: #523517; padding: .15rem 0; border: 0; font-weight: 750; overflow-wrap: anywhere; }
 button.portfolio-store-link:hover { text-decoration: underline; }
 .portfolio-store-actions { margin-top: auto; padding-top: .65rem; }
+#landingMenuToggle, #landingNav .landing-mobile-link { display: none; }
+@media (max-width: 800px) {
+  .public-landing:not(.workspace-open) > header { flex-wrap: nowrap; padding: .5rem clamp(.75rem, 4vw, 1.25rem); }
+  .public-landing:not(.workspace-open) .brand img { width: 3rem; height: 3rem; }
+  .public-landing:not(.workspace-open) .brand .brand-name { padding-inline-start: .55rem; }
+  .public-landing:not(.workspace-open) #landingMenuToggle { display: grid; flex: 0 0 auto; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; color: #432017; background: #fff9ef; border: 1px solid #dac4ad; border-radius: .6rem; }
+  #landingMenuToggle span, #landingMenuToggle span::before, #landingMenuToggle span::after { width: 1.1rem; height: 2px; border-radius: 1px; background: currentColor; }
+  #landingMenuToggle span { position: relative; }
+  #landingMenuToggle span::before, #landingMenuToggle span::after { content: ""; position: absolute; left: 0; }
+  #landingMenuToggle span::before { top: -.32rem; }
+  #landingMenuToggle span::after { top: .32rem; }
+  #landingMenuToggle[aria-expanded="true"] span { background: transparent; }
+  #landingMenuToggle[aria-expanded="true"] span::before { top: 0; transform: rotate(45deg); }
+  #landingMenuToggle[aria-expanded="true"] span::after { top: 0; transform: rotate(-45deg); }
+  .public-landing:not(.workspace-open) #landingNav { display: none; position: absolute; top: 100%; inset-inline: .75rem; padding: .45rem; max-height: calc(100dvh - 4.5rem); overflow: auto; background: #fff9ef; border: 1px solid #eadccd; border-radius: .75rem; box-shadow: 0 8px 18px #482b1720; }
+  .public-landing:not(.workspace-open) #landingMenuToggle[aria-expanded="true"] + #landingNav { display: grid; gap: 0; }
+  #landingNav .landing-mobile-link { display: block; }
+  #landingNav a { padding: .75rem; border-radius: .4rem; }
+  #landingNav a:not(.landing-signin)::after { content: none; }
+  #landingNav a:hover { background: #f7ead7; }
+  #landingNav .landing-signin { border: 0; }
+  #registration, #features, #how-it-works { scroll-margin-top: 5rem; }
+}

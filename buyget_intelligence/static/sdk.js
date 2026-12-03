@@ -438,6 +438,7 @@
     const price = element("strong");
     price.className = "buyget-offer-price";
     const merchant = element("small");
+    merchant.className = "buyget-offer-merchant";
     const availability = element("small");
     const terms = group.gift_card ? element("dialog") : null;
     const promotion = group.gift_card ? element("details") : null;
@@ -647,6 +648,9 @@
       ? "Pilot preview. Retailer links are disabled."
       : "We may earn a commission from partner links. Each partner handles its own checkout."));
     panel.append(heading);
+    const actions = element("div");
+    actions.className = "buyget-widget-actions";
+    panel.append(actions);
     if (result.scenarios?.length) {
       const label = element("label");
       const select = element("select");
@@ -671,7 +675,7 @@
         const current = generation;
         select.disabled = true;
         const spinner = offerLoading("Updating the selection…");
-        label.after(spinner);
+        actions.after(spinner);
         try {
           const updated = await api("offers", {product: product.id, scenario});
           if (current !== generation || pending !== scenarioRequest) return;
@@ -687,7 +691,7 @@
         }
       });
       label.append(select);
-      panel.append(label);
+      actions.append(label);
       if (result.scenario) {
         const reset = element("button", "Reset occasion");
         reset.type = "button";
@@ -698,8 +702,6 @@
         panel.append(reset);
       }
     }
-    const actions = element("div");
-    actions.className = "buyget-widget-actions";
     const openCollection = element("button", "View saved items");
     openCollection.type = "button";
     openCollection.className = "buyget-open-collection";
@@ -708,7 +710,6 @@
     openCollection.addEventListener("click", openCollectionPanel);
     mount.addEventListener("buyget:collection-update", updateCollectionButton, {signal: renderListeners.signal});
     if (collectionPanel) actions.append(openCollection);
-    panel.append(actions);
     let list = element("p", "No matching offers are available for this scenario.");
     if (items.length && settings.layout === "carousel") list = carousel(items);
     else if (items.length) {

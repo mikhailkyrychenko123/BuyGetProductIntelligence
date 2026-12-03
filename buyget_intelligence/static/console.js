@@ -1914,6 +1914,25 @@ byId("deleteStoreForm").addEventListener("submit", async (event) => {
 });
 
 const consoleHeader = document.querySelector("body > header");
+const landingMenu = byId("landingMenuToggle");
+const landingNav = byId("landingNav");
+const closeLandingMenu = () => landingMenu.setAttribute("aria-expanded", "false");
+landingMenu.addEventListener("click", () => {
+  landingMenu.setAttribute("aria-expanded", String(landingMenu.getAttribute("aria-expanded") !== "true"));
+});
+landingNav.addEventListener("click", (event) => {
+  if (event.target.closest("a")) closeLandingMenu();
+});
+document.addEventListener("click", (event) => {
+  if (!consoleHeader.contains(event.target)) closeLandingMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && landingMenu.getAttribute("aria-expanded") === "true") {
+    closeLandingMenu();
+    landingMenu.focus();
+  }
+});
+window.matchMedia("(max-width: 800px)").addEventListener("change", closeLandingMenu);
 const updateHeaderShadow = () => consoleHeader.classList.toggle("is-scrolled", window.scrollY > 2);
 window.addEventListener("scroll", updateHeaderShadow, {passive: true});
 updateHeaderShadow();
