@@ -1589,13 +1589,34 @@ class Handler(BaseHTTPRequestHandler):
                 mid = query.get("mid", [""])[0]
                 if not re.fullmatch(r"[0-9]{1,20}", mid):
                     raise ValueError("Enter a Rakuten merchant ID")
+                item = query.get("item", [""])[0]
+                all_items = not item and query.get("view", [""])[0] == "all"
+                offset = max(0, int(query.get("offset", ["0"])[0]))
                 with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True)) as catalog:
                     catalog.row_factory = sqlite3.Row
+                    if all_items:
+                        rows = catalog.execute("""SELECT item_id, sku, title
+                            FROM storefront_items
+                            WHERE network='rakuten' AND merchant_id=? AND source='product-catalog' AND kind='product'
+                            ORDER BY title COLLATE NOCASE, item_id LIMIT 21 OFFSET ?""", (mid, offset)).fetchall()
+                        return self.respond(200, [dict(row) for row in rows])
                     if not catalog.execute("SELECT 1 FROM sqlite_master WHERE name='rakuten_product_history'").fetchone():
                         return self.respond(200, [])
-                    changes = catalog.execute("""SELECT item_id, sku, title, observed_at, change_type, before_value, after_value
-                        FROM rakuten_product_history WHERE merchant_id=?
-                        ORDER BY observed_at DESC, item_id, change_type LIMIT 100""", (mid,)).fetchall()
+                    sql = """SELECT item_id, sku, title, observed_at, change_type, before_value, after_value
+                        FROM rakuten_product_history WHERE merchant_id=?"""
+                    params = [mid]
+                    if item:
+                        sql += " AND item_id=?"
+                        params.append(item)
+                    if not item:
+                        sql = """SELECT * FROM (SELECT history.*, ROW_NUMBER() OVER (
+                            PARTITION BY item_id ORDER BY observed_at DESC, change_type) AS latest
+                            FROM (""" + sql + """) AS history) WHERE latest=1
+                            ORDER BY observed_at DESC, item_id LIMIT 21 OFFSET ?"""
+                        params.append(offset)
+                    else:
+                        sql += " ORDER BY observed_at DESC, change_type"
+                    changes = catalog.execute(sql, params).fetchall()
                 return self.respond(200, [dict(row) for row in changes])
             if path == "/admin/partner-items" and self.command == "GET":
                 if scope:

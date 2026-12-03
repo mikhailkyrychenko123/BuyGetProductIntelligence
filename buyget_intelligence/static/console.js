@@ -1672,28 +1672,129 @@ for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => showView(button.dataset.view));
 }
 byId("catalogCategory").addEventListener("change", renderCatalogSummary);
-byId("rakutenHistory").addEventListener("toggle", async (event) => {
-  if (!event.currentTarget.open || catalogPartner?.network !== "rakuten") return;
+function historyValue(raw, kind) {
+  if (!raw) return "—";
+  if (kind !== "price") return raw;
+  const price = JSON.parse(raw);
+  return [price.sale ? `${price.sale} (sale)` : price.retail, price.currency].filter(Boolean).join(" ");
+}
+function historyChart(rows, output) {
+  const changes = rows.filter(row => row.change_type === "price").reverse();
+  if (changes.length < 2) return;
+  const entries = changes.map(row => ({...JSON.parse(row.after_value), date: row.observed_at}));
+  const currency = entries.at(-1).currency;
+  const points = entries.filter(row => row.currency === currency);
+  if (points.length < 2) return;
+  const amounts = points.flatMap(row => [row.retail, row.sale]).filter(Boolean).map(Number);
+  if (!amounts.length) return;
+  const min = Math.min(...amounts), span = Math.max(...amounts) - min || 1;
+  const chart = document.createElement("canvas");
+  chart.width = 560;
+  chart.height = 190;
+  chart.setAttribute("role", "img");
+  chart.setAttribute("aria-label", `Recorded retail and sale prices in ${currency}`);
+  const ctx = chart.getContext("2d");
+  const x = i => 66 + i * 476 / (points.length - 1);
+  const y = value => 152 - (Number(value) - min) * 128 / span;
+  ctx.font = "12px sans-serif";
+  ctx.fillStyle = "#32271d";
+  ctx.fillText(`${min} ${currency}`, 4, 152);
+  ctx.fillText(String(Math.max(...amounts)), 4, 24);
+  for (const [key, color] of [["retail", "#20553e"], ["sale", "#a45a13"]]) {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    let previous = null;
+    points.forEach((point, i) => {
+      if (!point[key]) { previous = null; return; }
+      const position = [x(i), y(point[key])];
+      if (previous) {
+        ctx.beginPath(); ctx.moveTo(...previous); ctx.lineTo(...position); ctx.stroke();
+      }
+      ctx.beginPath(); ctx.arc(...position, 3, 0, Math.PI * 2); ctx.fill();
+      previous = position;
+    });
+  }
+  const note = document.createElement("p");
+  note.textContent = `Green: retail · Brown: sale · ${currency}. Points show recorded price changes in order.`;
+  chart.addEventListener("pointermove", event => {
+    const index = Math.max(0, Math.min(points.length - 1, Math.round((event.offsetX * 560 / chart.clientWidth - 66) * (points.length - 1) / 476)));
+    const point = points[index];
+    chart.title = `${new Date(point.date).toLocaleString()} · Retail ${point.retail || "—"} · Sale ${point.sale || "—"} ${currency}`;
+  });
+  output.append(chart, note);
+}
+let productHistoryRequest = 0;
+async function openProductHistory(partner, product) {
+  const request = ++productHistoryRequest;
+  const dialog = byId("productHistoryDialog");
+  const details = byId("productHistoryDetails");
+  byId("productHistoryTitle").textContent = product.title || product.sku || "Product history";
+  details.textContent = "Loading product history…";
+  dialog.showModal();
+  try {
+    const rows = await admin(`rakuten-history?mid=${encodeURIComponent(partner.id)}&item=${encodeURIComponent(product.item_id)}`);
+    if (!dialog.open || request !== productHistoryRequest) return;
+    if (!rows.length) { details.textContent = "No recorded changes for this product."; return; }
+    const latest = rows[0];
+    const summary = document.createElement("p");
+    summary.textContent = `Latest change: ${latest.change_type} · ${historyValue(latest.before_value, latest.change_type)} → ${historyValue(latest.after_value, latest.change_type)}`;
+    details.replaceChildren(summary);
+    historyChart(rows, details);
+    const history = document.createElement("div");
+    history.className = "history-table";
+    history.append(table(["Snapshot time", "Change", "Before", "After"], rows.map(row => [
+      new Date(row.observed_at).toLocaleString(), row.change_type,
+      historyValue(row.before_value, row.change_type), historyValue(row.after_value, row.change_type)
+    ])));
+    details.append(history);
+  } catch (error) {
+    if (dialog.open && request === productHistoryRequest) details.textContent = error.message;
+  }
+}
+let historyPage = 0;
+let historyListRequest = 0;
+async function loadHistoryPage() {
+  if (!byId("rakutenHistory").open || catalogPartner?.network !== "rakuten") return;
+  const request = ++historyListRequest;
   const partner = catalogPartner;
   const output = byId("rakutenHistoryRows");
+  const prev = byId("rakutenHistoryPrev"), next = byId("rakutenHistoryNext");
+  prev.disabled = next.disabled = true;
+  const view = byId("rakutenHistoryFilter").value;
   output.textContent = "Loading product history…";
   try {
-    const rows = await admin(`rakuten-history?mid=${encodeURIComponent(partner.id)}`);
-    if (catalogPartner !== partner) return;
-    const value = (raw, kind) => {
-      if (!raw) return "—";
-      if (kind !== "price") return raw;
-      const price = JSON.parse(raw);
-      return [price.sale ? `${price.sale} (sale)` : price.retail, price.currency].filter(Boolean).join(" ");
-    };
-    if (!rows.length) output.textContent = "No changes recorded yet. Import a full snapshot to start recording.";
-    else output.replaceChildren(table(["Snapshot time", "Product", "SKU", "Change", "Before", "After"],
-      rows.map((row) => [new Date(row.observed_at).toLocaleString("en-US"), row.title, row.sku, row.change_type,
-        value(row.before_value, row.change_type), value(row.after_value, row.change_type)])));
+    const rows = await admin(`rakuten-history?mid=${encodeURIComponent(partner.id)}&view=${view}&offset=${historyPage * 20}`);
+    if (catalogPartner !== partner || request !== historyListRequest) return;
+    prev.disabled = historyPage === 0;
+    next.disabled = rows.length <= 20;
+    byId("rakutenHistoryPage").textContent = `Page ${historyPage + 1}`;
+    const page = rows.slice(0, 20);
+    if (!page.length) { output.textContent = "No products to show."; return; }
+    const all = view === "all";
+    const list = table(all ? ["Product", "SKU"] : ["Product", "SKU", "Latest change", "Before", "After"],
+      page.map(row => all ? [row.title, row.sku] : [row.title, row.sku, row.change_type,
+        historyValue(row.before_value, row.change_type), historyValue(row.after_value, row.change_type)]));
+    page.forEach((row, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "product-history-link";
+      button.textContent = row.title || row.sku || row.item_id;
+      button.addEventListener("click", () => openProductHistory(partner, row));
+      list.tBodies[0].rows[index].cells[0].replaceChildren(button);
+    });
+    output.replaceChildren(list);
   } catch (error) {
-    if (catalogPartner === partner) output.textContent = error.message;
+    if (catalogPartner === partner && request === historyListRequest) output.textContent = error.message;
   }
+}
+byId("rakutenHistory").addEventListener("toggle", () => {
+  historyPage = 0;
+  byId("rakutenHistoryFilter").value = "changed";
+  loadHistoryPage();
 });
+byId("rakutenHistoryFilter").addEventListener("change", () => { historyPage = 0; loadHistoryPage(); });
+byId("rakutenHistoryPrev").addEventListener("click", () => { historyPage--; loadHistoryPage(); });
+byId("rakutenHistoryNext").addEventListener("click", () => { historyPage++; loadHistoryPage(); });
 byId("catalogSearch").addEventListener("submit", (event) => { event.preventDefault(); loadCatalogItems(1); });
 byId("catalogSearch").elements.namedItem("kind").addEventListener("change", () => loadCatalogItems(1));
 byId("catalogPrevious").addEventListener("click", () => loadCatalogItems(catalogPage - 1));

@@ -434,3 +434,8 @@ button.portfolio-store-link:hover { text-decoration: underline; }
 .product-page-row[hidden], .connected-product[hidden], #connectedProductPagination[hidden] { display: none; }
 .connected-product-pagination { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-top: .7rem; }
 #connectedProductPagination { display: flex; gap: .45rem; }
+.product-history-link { padding: 0; border: 0; background: transparent; color: inherit; text-align: left; text-decoration: underline; }
+#productHistoryDialog { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100%, 640px); max-width: 100%; height: 100%; max-height: 100%; padding: 1.25rem; overflow: auto; border: 1px solid #ded4c4; }
+#productHistoryDialog::backdrop { background: #211a1844; }
+#productHistoryDetails canvas { display: block; width: 100%; height: auto; }
+#productHistoryDetails .history-table { overflow-x: auto; }

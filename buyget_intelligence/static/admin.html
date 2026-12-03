@@ -463,7 +463,16 @@
           <h3 id="partnerItemsTitle"></h3>
           <details id="rakutenHistory" hidden>
             <summary>Product history · latest 100 changes</summary>
+            <label>Show products<select id="rakutenHistoryFilter">
+              <option value="changed">Changed products</option>
+              <option value="all">All products in the current feed</option>
+            </select></label>
             <div id="rakutenHistoryRows" aria-live="polite"></div>
+            <nav aria-label="Product history pages">
+              <button id="rakutenHistoryPrev" type="button" disabled>Previous</button>
+              <span id="rakutenHistoryPage"></span>
+              <button id="rakutenHistoryNext" type="button" disabled>Next</button>
+            </nav>
           </details>
           <form id="catalogSearch">
             <label>Asset type<select name="kind"><option value="product">Products</option><option value="text">Text links</option><option value="banner">Banners</option></select></label>
@@ -663,5 +672,10 @@
     </section>
     </div>
   </main>
+  <dialog id="productHistoryDialog" aria-labelledby="productHistoryTitle">
+    <form method="dialog"><button type="submit" aria-label="Close product history">Close</button></form>
+    <h2 id="productHistoryTitle"></h2>
+    <div id="productHistoryDetails" aria-live="polite"></div>
+  </dialog>
 </body>
 </html>
