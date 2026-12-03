@@ -8,9 +8,34 @@
   <script src="console.js" defer></script>
 </head>
 <body class="console">
-  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="60" height="60" alt=""> BuyGet Intelligence</strong><a href="demo">Storefront demo <span aria-hidden="true">↗</span></a></header>
+  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="100" height="100" alt=""><span class="brand-name">BuyGet Intelligence</span></strong>
+    <nav id="landingNav" class="landing-only" aria-label="Main navigation">
+      <a href="#features">Features</a><a href="#how-it-works">How it works</a><a href="demo">Demo</a><a class="landing-signin" href="admin">Sign in</a>
+    </nav>
+    <a class="workspace-demo" href="demo">Storefront demo <span aria-hidden="true">↗</span></a>
+  </header>
   <main>
     <div id="buygetLoading" class="buyget-loading" role="status" hidden><span class="buyget-loading-mark" aria-hidden="true"></span><span id="buygetLoadingText">Loading workspace…</span></div>
+    <section id="landingHero" class="landing-only landing-hero">
+      <div>
+        <h1>Your products.<br>Better together.</h1>
+        <div class="landing-rakuten"><small>Works with</small><a href="https://rakutenadvertising.com/"><img src="landing-rakuten.webp" alt="Rakuten Advertising" width="309" height="43"></a></div>
+        <p>Connect Rakuten Advertising, curate partner offers, and see which bundles shoppers save.</p>
+        <a class="landing-cta" href="#registration">Connect your store</a>
+      </div>
+      <div class="landing-showcase" role="region" aria-label="BuyGet highlights">
+        <div class="landing-slide" data-landing-slide><img src="landing-hero.webp" width="999" height="451" alt="Illustration of the BuyGet workspace showing Rakuten product feeds, partner offers, and reported commission"></div>
+        <div class="landing-slide landing-slide-copy" data-landing-slide hidden><img src="landing-bundle.webp" alt="" width="180" height="153"><div><h2>Build better bundles</h2><p>Show relevant extras beside your product and see which combinations shoppers save.</p></div></div>
+        <div class="landing-slide landing-slide-copy" data-landing-slide hidden><img src="landing-product.webp" alt="" width="187" height="156"><div><h2>See what shoppers do</h2><p>Follow offer views, saved combinations, and retailer clicks from your product pages.</p></div></div>
+        <button class="landing-arrow landing-prev" type="button" id="landingPrevious" aria-label="Previous highlight">‹</button>
+        <button class="landing-arrow landing-next" type="button" id="landingNext" aria-label="Next highlight">›</button>
+        <div class="landing-dots" aria-label="Choose a highlight">
+          <button type="button" data-landing-index="0" aria-label="Rakuten integration" aria-current="true"></button>
+          <button type="button" data-landing-index="1" aria-label="Bundle insights"></button>
+          <button type="button" data-landing-index="2" aria-label="Shopper activity"></button>
+        </div>
+      </div>
+    </section>
     <section class="console-hero">
       <div><h1 id="workspaceTitle">Store workspace</h1><p id="workspaceDescription">Connect a storefront, curate partner offers, and see how shoppers interact.</p></div>
       <form id="loginForm" class="console-login">
@@ -20,18 +45,59 @@
       <button type="button" id="signOut" hidden>Sign out</button>
     </section>
     <p id="signInStatus" role="status"></p>
-    <details id="registration" class="workspace-panel">
-      <summary>Create a store workspace</summary>
+    <section id="registration" class="workspace-panel" aria-label="Create your BuyGet workspace">
+      <h2>Create your<br>BuyGet workspace</h2>
       <span class="setup-art art-store" aria-hidden="true"></span>
       <p>Register your storefront, save your access key, and verify the installation on one product page.</p>
       <form id="registerForm">
-        <label>Storefront origin<input name="origin" type="url" required maxlength="300" placeholder="https://shop.example.com"></label>
+        <label>Storefront URL<input name="origin" type="url" required maxlength="300" placeholder="https://shop.example.com"></label>
         <label>Platform<select name="platform"><option value="custom">Custom website</option><option value="woocommerce">WooCommerce</option></select></label>
         <button>Create workspace</button>
       </form>
       <p id="registerStatus" role="status"></p>
-    </details>
+    </section>
+    <section id="features" class="landing-only landing-section">
+      <h2>See what BuyGet Intelligence gives you</h2>
+      <div class="landing-features">
+        <article><img src="landing-product.webp" alt="" loading="lazy"><div><h3>Product performance</h3><p>See which product pages drive views, saves, and retailer clicks.</p></div></article>
+        <article><img src="landing-bundle.webp" alt="" loading="lazy"><div><h3>Bundle insights</h3><p>Discover what shoppers save alongside your products.</p></div></article>
+        <article><img src="landing-commission.webp" alt="" loading="lazy"><div><h3>Partner commissions</h3><p>Follow reported commissions on your connected Rakuten channel.</p></div></article>
+        <article><span class="setup-art art-code" aria-hidden="true"></span><div><h3>Try different layouts</h3><p>Compare a carousel, a compact list, and a complete-the-set layout.</p></div></article>
+        <article><span class="setup-art art-offers" aria-hidden="true"></span><div><h3>Keep your product first</h3><p>Shoppers buy your product through your checkout and save partner finds separately.</p></div></article>
+        <article><span class="setup-art art-links" aria-hidden="true"></span><div><h3>Meet other stores</h3><p>Opt in to discover stores with related audiences and request an introduction.</p></div></article>
+      </div>
+    </section>
+    <section id="how-it-works" class="landing-only landing-section">
+      <h2>How it works</h2>
+      <ol class="landing-steps">
+        <li><strong>Create a workspace</strong><p>Register your store, then install BuyGet on one product page.</p></li>
+        <li><strong>Preview partner offers</strong><p>Verify the installation and explore the shared catalog.</p></li>
+        <li><strong>Connect your Rakuten channel</strong><p>Switch to your approved feeds when you’re ready to use your own affiliate links.</p></li>
+      </ol>
+      <a class="landing-cta" href="demo">View storefront demo</a>
+    </section>
     <div id="workspace" hidden>
+    <dialog id="storeModeDialog" aria-labelledby="storeModeTitle">
+      <h2 id="storeModeTitle">Store publishing mode</h2>
+      <p>Test mode shows offers without opening partner checkout. Publish only after the placement is approved.</p>
+      <form id="storeModeForm">
+        <label>Mode<select id="storeModeChoice"><option value="test">Test mode</option><option value="published">Published</option></select></label>
+        <p id="storeModeStatus" role="status"></p>
+        <button type="button" id="cancelStoreMode">Cancel</button>
+        <button type="submit">Save mode</button>
+      </form>
+    </dialog>
+    <dialog id="deleteStoreDialog" aria-labelledby="deleteStoreTitle">
+      <h2 id="deleteStoreTitle">Permanently delete store?</h2>
+      <p>Delete this store’s workspace, keys, connected products, analytics, Rakuten connection and introductions from BuyGet. This cannot be undone.</p>
+      <form id="deleteStoreForm">
+        <label id="deleteStoreLabel" for="deleteStoreInput"></label>
+        <input id="deleteStoreInput" required autocomplete="off" spellcheck="false">
+        <p id="deleteStoreStatus" role="status"></p>
+        <button type="button" id="cancelDeleteStore">Cancel</button>
+        <button type="submit" id="deleteStoreConfirm">Delete store permanently</button>
+      </form>
+    </dialog>
     <details id="operatorSecurity" class="workspace-panel" hidden>
       <summary>Change operator password</summary>
       <form id="operatorPasswordForm">
@@ -44,7 +110,8 @@
     <div class="workspace-toolbar">
       <div class="store-context">
         <label>Store<select id="sites"><option value="">New store</option></select></label>
-        <span id="storeMode" class="store-mode" hidden></span>
+        <button type="button" id="storeMode" class="store-mode" aria-haspopup="dialog" hidden></button>
+        <button type="button" id="deleteStore" class="store-removal" aria-haspopup="dialog" hidden>Delete store</button>
       </div>
       <nav aria-label="Workspace views">
         <button type="button" data-view="installation" aria-current="page">Connection</button>
@@ -61,29 +128,44 @@
     <section class="workspace-panel" data-panel="rakuten" hidden>
       <h2>Rakuten Partnerships</h2>
       <div class="setup-icons" aria-hidden="true"><span class="setup-art art-channel"></span><span class="setup-art art-review"></span><span class="setup-art art-links"></span></div>
-      <p>Sync active advertisers for your publisher channel. Select that same channel when applying in Rakuten.</p>
+      <p id="rakutenActiveSource" role="status"></p>
+      <div class="rakuten-source-tabs" role="group" aria-label="Feed source settings">
+        <button type="button" data-rakuten-source="shared" aria-pressed="true">Shared BuyGet feeds</button>
+        <button type="button" data-rakuten-source="own" aria-pressed="false">Your Rakuten channel</button>
+      </div>
+      <section id="rakutenSharedSource">
+        <h3>Shared BuyGet assortment</h3>
+        <p>New stores can preview these feeds without a Rakuten account. Live retailer links require an approved placement.</p>
+        <label>Find a shared feed<input id="sharedRakutenSearch" type="search" placeholder="Advertiser name or MID"></label>
+        <div id="sharedRakutenRows" aria-live="polite"></div>
+        <button type="button" id="useSharedRakuten" hidden>Review switch to shared feeds</button>
+      </section>
+      <section id="rakutenOwnSource" hidden>
+      <h3>Connect your own Rakuten channel</h3>
+      <p>Use this setup if you want links from your own channel. Syncing partnerships does not change the source used on your storefront.</p>
       <form id="rakutenChannel">
         <label>Publisher channel SID<input name="sid" inputmode="numeric" pattern="[0-9]{1,20}" required aria-describedby="rakutenCredentialHelp"></label>
-        <label>Channel Bearer token<input name="token" type="password" autocomplete="off" required aria-describedby="rakutenCredentialHelp"></label>
+        <p class="field-help"><a href="https://publisher.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Open Publisher Dashboard ↗</a> · <a href="https://pubhelp.rakutenadvertising.com/hc/en-us/articles/360047504951-Update-Marketing-Channel-Details" target="_blank" rel="noopener noreferrer">Find your SID in Channels ↗</a></p>
+        <div class="credential-sketch" aria-label="Illustrated path to the SID"><span>Publisher Dashboard</span><span aria-hidden="true">→</span><span>Account · Channels</span><strong>SID 1234567</strong></div>
+        <label>Channel Bearer token<input name="token" type="password" autocomplete="new-password" required aria-describedby="rakutenCredentialHelp"></label>
+        <p class="field-help"><a href="https://developers.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Open Developer Portal ↗</a> · <a href="https://developers.rakutenadvertising.com/guides/access_tokens" target="_blank" rel="noopener noreferrer">Token instructions with screenshots ↗</a></p>
+        <div class="credential-sketch" aria-label="Illustrated path to the API token"><span>Developer Portal</span><span aria-hidden="true">→</span><span>Applications</span><strong>Generate Token</strong></div>
+        <p class="field-help">Rakuten’s temporary API access token is valid for 60 minutes. BuyGet clears it after this sync.</p>
         <button>Sync partnership statuses</button>
       </form>
       <details id="rakutenCredentialHelp"><summary>Where do I find these?</summary>
-        <p>In Rakuten, select the publisher channel for this store and copy its SID from the channel details. Create or copy a Bearer token for that same channel from Rakuten’s API tools. BuyGet uses the token for the sync and clears the field.</p>
-        <p>Product Catalog access is separate. The BuyGet operator connects the SFTP account once Rakuten has enabled it and the advertiser has approved the feed.</p>
+        <ol>
+          <li>In <a href="https://publisher.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Rakuten Publisher Dashboard ↗</a>, select the store’s channel and copy its SID from the channel details.</li>
+          <li>Open the <a href="https://developers.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Rakuten Developer Portal ↗</a>. From your profile menu, choose <strong>Applications</strong>, create or select an application and choose <strong>Generate Token</strong>. Follow the <a href="https://developers.rakutenadvertising.com/guides/access_tokens" target="_blank" rel="noopener noreferrer">official token guide ↗</a>.</li>
+          <li>Use the account ID requested by Rakuten for this channel, then paste the generated API access token above. Generate a new token for a later sync if it has expired.</li>
+        </ol>
+        <p>Full catalog access is separate. Follow the <a href="https://pubhelp.rakutenadvertising.com/hc/en-us/articles/4412243602189-Product-Catalog-Overview" target="_blank" rel="noopener noreferrer">Product Catalog setup guide ↗</a>. The BuyGet operator provisions the channel’s isolated SFTP catalog after approval.</p>
       </details>
       <p id="rakutenWorkspaceStatus" role="status"></p>
       <p id="rakutenFeedStatus" class="field-help"></p>
-      <button type="button" id="rakutenSwitch" disabled>Review offer source</button>
-      <dialog id="rakutenSourceDialog">
-        <h3>Change offer source</h3>
-        <div class="source-preview" aria-label="Current and proposed sources">
-          <div><small>Current source</small><strong id="previewSourceCurrent"></strong></div>
-          <span aria-hidden="true">→</span>
-          <div><small>After switching</small><strong id="previewSourceNext"></strong></div>
-        </div>
-        <p id="rakutenSourceSummary"></p>
-        <form method="dialog"><button value="cancel">Cancel</button><button value="confirm">Confirm switch</button></form>
-      </dialog>
+      <button type="button" id="rakutenSwitch" disabled>Review switch to own feeds</button>
+      <h3>Advertiser directory</h3>
+      <p id="rakutenFilterHelp" class="field-help">Search, market and feed availability filters work without a token. Channel-specific application statuses require a sync.</p>
       <label>Search by advertiser name or MID<input id="rakutenSearch" type="search"></label>
       <label>Show<select id="rakutenFilter">
         <option value="all">All advertisers</option><option value="pending">Pending in Rakuten</option>
@@ -103,18 +185,16 @@
         <button type="button" id="rakutenPrev">Previous</button><span id="rakutenPageLabel" aria-live="polite"></span>
         <button type="button" id="rakutenNext">Next</button>
       </div>
-      <dialog id="rakutenApplyDialog" aria-labelledby="rakutenApplyTitle">
-        <h3 id="rakutenApplyTitle"></h3>
-        <p id="rakutenApplyDetails"></p>
-        <p>Review the current terms in Rakuten for the correct publisher channel. Accept the terms and select <strong>Send Request</strong> there. Afterward, sync partnership statuses here.</p>
-        <form id="rakutenOfferLinkForm">
-          <label>Direct Rakuten offer URL <input id="rakutenOfferUrl" type="url" placeholder="https://publisher.rakutenadvertising.com/advertisers/…/offers/…/details"></label>
-          <button>Save link for this browser</button>
-        </form>
-        <p id="rakutenOfferLinkStatus" role="status"></p>
-        <button type="button" id="rakutenApplyCopy">Copy advertiser MID</button>
-        <a id="rakutenApplyOpen" href="https://publisher.rakutenadvertising.com/" target="_blank" rel="noopener noreferrer">Continue in Rakuten ↗</a>
-        <form method="dialog"><button>Close</button></form>
+      </section>
+      <dialog id="rakutenSourceDialog">
+        <h3>Change offer source</h3>
+        <div class="source-preview" aria-label="Current and proposed sources">
+          <div><small>Current source</small><strong id="previewSourceCurrent"></strong></div>
+          <span aria-hidden="true">→</span>
+          <div><small>After switching</small><strong id="previewSourceNext"></strong></div>
+        </div>
+        <p id="rakutenSourceSummary"></p>
+        <form method="dialog"><button value="cancel">Cancel</button><button value="confirm">Confirm switch</button></form>
       </dialog>
     </section>
     <section class="workspace-panel" data-panel="configuration" hidden>
@@ -344,7 +424,29 @@
       </div>
       <div id="portfolioStores" aria-live="polite"></div>
       <details id="occasionOverview">
-        <summary>All occasions · activity in the last 30 days</summary>
+        <summary>All occasions · global controls and 30-day activity</summary>
+        <p>Rename an occasion or hide it across storefronts. Historical activity stays under the same occasion ID.</p>
+        <details id="occasionCreate">
+          <summary>Add an occasion</summary>
+          <p>Preview matches from the selected store’s approved catalogs. With no store selected, the preview uses the BuyGet demo.</p>
+          <form id="occasionCreateForm">
+            <label>English display name<input name="label" required maxlength="80" placeholder="Cozy reading night"></label>
+            <label>Permanent ID<input name="id" required pattern="[a-z][a-z0-9-]{2,39}" maxlength="40" placeholder="cozy-reading-night"></label>
+            <label>Matching phrases<textarea name="terms" rows="4" required maxlength="1500" placeholder="reading light&#10;bookstore&#10;warm blanket"></textarea></label>
+            <p class="field-help">Enter one phrase per line. A product matches if its title or category contains one of these phrases.</p>
+            <button name="action" value="preview">Preview matching products</button>
+            <button name="action" value="create">Create occasion</button>
+          </form>
+          <p id="occasionDraftStatus" role="status"></p><div id="occasionDraftMatches" class="occasion-draft-matches"></div>
+        </details>
+        <details id="occasionDefaultEditor">
+          <summary>Edit the starter 14</summary>
+          <p>This set applies to newly created stores. Existing store selections stay as saved.</p>
+          <div id="occasionDefaultOptions"></div>
+          <button type="button" id="occasionDefaultSave">Save starter set</button>
+          <p id="occasionDefaultStatus" role="status"></p>
+        </details>
+        <label>Find an occasion<input id="occasionOverviewSearch" type="search"></label>
         <button type="button" data-jump="configuration">Edit the selected store</button>
         <div id="occasionOverviewRows"></div>
       </details>
@@ -387,7 +489,18 @@
         <label>Reporting window<select id="reportDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option></select></label>
         <button id="refresh">Refresh analytics</button>
         <label class="check"><input id="live" type="checkbox"> Refresh every 10 seconds</label>
-        <div id="analytics" aria-live="polite"></div>
+        <div id="analytics"></div>
+        <details id="recentEvents" class="analytics-section">
+          <summary>Recent events</summary>
+          <p>Events for the selected store and reporting window. Times use your browser’s time zone.</p>
+          <label>Rows per page<select id="eventPageSize"><option>15</option><option>30</option><option>50</option></select></label>
+          <div id="recentEventRows" class="analytics-table"></div>
+          <div class="event-pager" aria-label="Event log pages">
+            <button type="button" id="previousEvents" disabled>Previous</button>
+            <span id="eventPageStatus" role="status"></span>
+            <button type="button" id="nextEvents" disabled>Next</button>
+          </div>
+        </details>
     </section>
     </div>
   </main>

@@ -51,7 +51,7 @@ For WooCommerce, select WooCommerce in Store settings and download the installab
 
 ## Partner destinations
 
-**Rakuten offer review in Firefox.** In Firefox, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `buyget_intelligence/rakuten_firefox/manifest.json`. On Rakuten offer detail pages opened by BuyGet with `#buyget-review`, it clicks the official **Apply** button once if clearly available. Read the agreement and submit it on Rakuten yourself. Firefox removes temporary extensions upon restart. Without the helper, the same link opens the offer for manual review. Include the `url` field in the sanitized advertiser directory supplied at deploy time to populate **Store website** links.
+**Rakuten advertiser links.** BuyGet opens the official Rakuten page in a new tab for manual applications. Include `url` in the sanitized directory for **Store website** and an independently verified `rakuten_site_id` when there is an exact `/sites/{id}/overview` mapping. Without a verified site ID or known offer URL, BuyGet opens advertiser search. A Rakuten merchant ID (MID) is not assumed to be a site ID.
 
 **Shop by occasion** runs locally. BuyGet scans eligible in-stock listings for each store's approved catalogs. A catalog revision or the next five-minute cache window triggers a lazy refresh. Named occasions appear only when the eligible inventory contains matches. The displayed order favors the current store product, diversity of matching merchants, and store-specific saves once there is enough evidence. Editable English themes and matching terms live in `scenarios.py`; new listings can activate existing themes without adding a merchant ID. Turning off the occasion control stops scenario selection on the storefront.
 

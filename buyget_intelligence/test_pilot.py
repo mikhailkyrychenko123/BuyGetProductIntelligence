@@ -188,6 +188,50 @@ class PilotAccessTests(unittest.TestCase):
         self.assertEqual(self.request(report, key)[1]["totals"],
                          [{"currency": "USD", "transactions": 2, "sales": 8.0, "commission": 0.7}])
 
+    def test_landing_store_mode_deletion_and_event_pages(self):
+        for path, fragment in (("/", b'public-landing'), ("/admin", b'<body class="console">'),
+                               ("/landing-hero.webp", b'WEBP')):
+            with urllib.request.urlopen(self.http.base + self.http.prefix + path, timeout=5) as response:
+                self.assertIn(fragment, response.read())
+
+        origin = "https://new-shop.example"
+        console = self.http.base
+        status, registered = self.request("/register", body={"origin": origin, "platform": "custom"}, origin=console)
+        self.assertEqual(status, 201)
+        site, key = registered["site_id"], registered["merchant_key"]
+        query = f"?site={site}"
+        mode = "/admin/store-mode" + query
+        deletion = "/admin/delete-store" + query
+        self.assertEqual(self.request(mode, self.operator, {"preview": False}, origin=console)[0], 400)
+        self.assertEqual(self.request(mode, key, {"preview": False}, origin=console)[0], 403)
+
+        _, issued = self.request("/admin/connection" + query, key, {"product_path": "/product/example"})
+        challenge = parse_qs(urlsplit(issued["url"]).query)["buyget_check"][0]
+        self.assertEqual(self.request("/v1/connection" + query, origin=origin, body={
+            "challenge": challenge, "mount_found": True, "product_detected": True, "product_id": "test",
+        })[0], 200)
+        self.assertEqual(self.request(mode, self.operator, {"preview": False}, origin=console), (200, {"preview": False}))
+        self.assertEqual(self.request(mode, self.operator, {"preview": True}, origin=console), (200, {"preview": True}))
+
+        received = int(datetime.now(timezone.utc).timestamp())
+        with closing(server.connect()) as db, db:
+            db.executemany("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+                (site, str(i), "product_viewed", "session", f"product-{i}", received, "browser", "{}")
+                for i in range(17)
+            ])
+        log = "/admin/analytics-events" + query
+        _, first = self.request(log, key)
+        _, second = self.request(log + f"&page=2&snapshot={first['snapshot']}", key)
+        self.assertEqual((len(first["rows"]), len(second["rows"]), second["total"]), (15, 2, 17))
+        self.assertEqual(second["rows"][0]["product_id"], "product-1")
+        self.assertEqual(self.request(deletion, key, {"confirmation": site}, origin=console)[0], 403)
+        self.assertEqual(self.request(deletion, self.operator, {"confirmation": "wrong"}, origin=console)[0], 400)
+        self.assertEqual(self.request(deletion, self.operator, {"confirmation": site}, origin=console)[0], 200)
+        self.assertEqual(self.request("/admin/profile", key)[0], 403)
+        self.assertEqual(self.request(log, self.operator)[1]["total"], 0)
+        self.assertEqual(self.request("/admin/delete-store?site=local-demo", self.operator,
+                                      {"confirmation": "local-demo"}, origin=console)[0], 400)
+
     def test_merchant_scope_preserves_operator_controls(self):
         key = self.merchant_key()
         self.assertEqual(self.request("/admin/overview", key)[0], 403)

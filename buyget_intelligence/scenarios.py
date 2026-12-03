@@ -127,7 +127,9 @@ def folded(value):
     return " ".join(re.findall(r"[^\W_]+", (value or "").casefold()))
 
 
-def scenario_terms(key, merchant):
+def scenario_terms(key, merchant, custom=None):
+    if custom and key in custom:
+        return custom[key][1]
     overrides = SCENARIOS[key][1].get(merchant, ())
     return tuple(dict.fromkeys((*overrides, *THEMES[key])))
 
@@ -144,10 +146,12 @@ def catalog_stamp(path):
 
 
 @lru_cache(maxsize=48)
-def available_scenarios(path, merchants, stamp, bucket):
+def available_scenarios(path, merchants, stamp, bucket, custom_entries=()):
     """Scan eligible inventory once per catalog revision or five-minute window."""
-    terms = {folded(term) for key in SCENARIOS for merchant in merchants
-             for term in scenario_terms(key, merchant)}
+    custom = dict(custom_entries)
+    keys = (*SCENARIOS, *custom)
+    terms = {folded(term) for key in keys for merchant in merchants
+             for term in scenario_terms(key, merchant, custom)}
     if not terms:
         return {}
     pattern = re.compile(r"(?<!\w)(?=(" + "|".join(map(re.escape, sorted(terms, key=lambda term: (-len(term), term))))
@@ -156,8 +160,8 @@ def available_scenarios(path, merchants, stamp, bucket):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
         for merchant in merchants:
             by_term = defaultdict(set)
-            for key in SCENARIOS:
-                for term in scenario_terms(key, merchant):
+            for key in keys:
+                for term in scenario_terms(key, merchant, custom):
                     by_term[folded(term)].add(key)
             network, mid = merchant.split(":", 1)
             rows = db.execute("""SELECT DISTINCT s.title,s.category FROM storefront s JOIN active_partners p
@@ -176,8 +180,10 @@ def available_scenarios(path, merchants, stamp, bucket):
             for key, available in counts.items() if any(available.values())}
 
 
-def catalog_scenarios(path, merchants, title="", evidence=None):
-    available = available_scenarios(path, tuple(sorted(set(merchants))), catalog_stamp(path), int(time.time()) // 300)
+def catalog_scenarios(path, merchants, title="", evidence=None, custom=None):
+    custom = custom or {}
+    available = available_scenarios(path, tuple(sorted(set(merchants))), catalog_stamp(path), int(time.time()) // 300,
+                                    tuple(sorted(custom.items())))
     words = set(folded(title).split())
     evidence = evidence or {}
     def learned_score(key):
@@ -190,7 +196,7 @@ def catalog_scenarios(path, merchants, title="", evidence=None):
         -(3 * len(words.intersection(PRODUCT_CONTEXT.get(key, ()))) + learned_score(key)), -len(available[key]),
         -sum(available[key].values()), key,
     ))
-    return [{"id": key, "label": SCENARIOS[key][0]} for key in ranked], available
+    return [{"id": key, "label": (custom[key] if key in custom else SCENARIOS[key])[0]} for key in ranked], available
 
 
 def gift_group(title):

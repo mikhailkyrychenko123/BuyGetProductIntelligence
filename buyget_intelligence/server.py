@@ -107,6 +107,12 @@ def initialize(base, demo_affiliates=True):
         rakuten_reports.initialize(db)
         store_network.initialize(db)
         operator_console.initialize(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS occasion_overrides (
+            scenario TEXT PRIMARY KEY, label TEXT NOT NULL, enabled INTEGER NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS custom_occasions (
+            id TEXT PRIMARY KEY, label TEXT NOT NULL, terms TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS occasion_defaults (
+            id INTEGER PRIMARY KEY CHECK(id=1), selection TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS connected_products (
             site_id TEXT NOT NULL, product_id TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL,
             image TEXT NOT NULL, price TEXT NOT NULL, currency TEXT NOT NULL, seen INTEGER NOT NULL,
@@ -131,7 +137,7 @@ def operator_password_matches(password, record):
     return bool(ADMIN_TOKEN) and hmac.compare_digest(password.encode(), ADMIN_TOKEN.encode())
 
 
-def clean_settings(body):
+def clean_settings(body, extra_scenarios=()):
     origin = body.get("origin", "")
     parsed = urlsplit(origin)
     if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None or parsed.path or parsed.query or parsed.fragment:
@@ -163,7 +169,7 @@ def clean_settings(body):
         raise ValueError("Only approved catalogs can be toggled")
     selected = body.get("selected_scenarios", list(DEFAULT_OCCASIONS))
     if not isinstance(selected, list) or len(selected) > MAX_OCCASIONS or any(
-        not isinstance(key, str) or key not in SCENARIOS for key in selected
+        not isinstance(key, str) or (key not in SCENARIOS and key not in extra_scenarios) for key in selected
     ):
         raise ValueError("Choose valid occasion scenarios")
     market = body.get("market", "")
@@ -280,6 +286,35 @@ def storefront_catalog(settings):
     return settings.get("_catalog", CATALOG)
 
 
+def occasion_overrides(db):
+    return {row["scenario"]: {"label": row["label"], "enabled": bool(row["enabled"])}
+            for row in db.execute("SELECT scenario,label,enabled FROM occasion_overrides")}
+
+
+def custom_occasions(db):
+    return {row["id"]: (row["label"], tuple(json.loads(row["terms"])))
+            for row in db.execute("SELECT id,label,terms FROM custom_occasions")}
+
+
+def occasion_defaults(db):
+    row = db.execute("SELECT selection FROM occasion_defaults WHERE id=1").fetchone()
+    return json.loads(row["selection"]) if row else list(DEFAULT_OCCASIONS)
+
+
+def draft_occasion(body):
+    key, label, terms = (body.get(name) for name in ("id", "label", "terms"))
+    if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9-]{2,39}", key) or key in SCENARIOS:
+        raise ValueError("Enter a unique occasion ID with 3–40 lowercase letters, numbers or hyphens.")
+    if not isinstance(label, str) or not 1 <= len(label.strip()) <= 80:
+        raise ValueError("Enter an occasion name of up to 80 characters.")
+    if not isinstance(terms, list) or not 1 <= len(terms) <= 16 or any(not isinstance(term, str) or len(term) > 90 for term in terms):
+        raise ValueError("Enter 1–16 search phrases, each up to 90 characters.")
+    cleaned = tuple(dict.fromkeys(folded(term) for term in terms if len(folded(term)) >= 2))
+    if not cleaned:
+        raise ValueError("Enter at least one search phrase.")
+    return key, label.strip(), cleaned
+
+
 def channel_settings(db, site, settings):
     if settings.get("offer_source") != "own":
         return settings
@@ -302,9 +337,12 @@ def offers(settings, product_id, scenario="", product_title="", scenario_evidenc
     if not settings["enabled"] or settings.get("merchant_paused") or settings.get("operator_paused") or not rule or not merchant_ids:
         return {"offers": [], "bundle": None}
     path = storefront_catalog(settings)
-    options, available = catalog_scenarios(path, merchant_ids, product_title or product_id, scenario_evidence) if settings.get("scenarios_enabled", True) else ([], {})
+    custom = settings.get("_custom_occasions", {})
+    options, available = catalog_scenarios(path, merchant_ids, product_title or product_id, scenario_evidence, custom) if settings.get("scenarios_enabled", True) else ([], {})
     selected = set(settings.get("selected_scenarios", DEFAULT_OCCASIONS))
-    options = [option for option in options if option["id"] in selected][:MAX_OCCASIONS]
+    overrides = settings.get("_occasion_overrides", {})
+    options = [{"id": option["id"], "label": overrides.get(option["id"], {}).get("label") or option["label"]}
+               for option in options if option["id"] in selected and overrides.get(option["id"], {}).get("enabled", True)][:MAX_OCCASIONS]
     if scenario not in {option["id"] for option in options}:
         scenario = ""
     scenario = scenario if scenario in available else ""
@@ -328,7 +366,7 @@ def offers(settings, product_id, scenario="", product_title="", scenario_evidenc
     """
     grouped = {}
     default_terms = (rule.get("keywords", ""),)
-    preferred = {merchant: tuple(folded(term) for term in scenario_terms(scenario, merchant))
+    preferred = {merchant: tuple(folded(term) for term in scenario_terms(scenario, merchant, custom))
                  for merchant in available[scenario]} if scenario else {
         merchant: default_terms if default_terms[0] else CATALOG_FEATURES.get(merchant, default_terms)
         for merchant in merchant_ids
@@ -407,7 +445,7 @@ def offers(settings, product_id, scenario="", product_title="", scenario_evidenc
             "scenarios": options, "scenario": scenario}
 
 
-def validate_event(body, server_side):
+def validate_event(body, server_side, extra_scenarios=()):
     kind = body.get("type")
     if body.get("version") != 1 or kind not in (SERVER_EVENTS if server_side else BROWSER_EVENTS):
         raise ValueError("Unsupported event")
@@ -429,7 +467,7 @@ def validate_event(body, server_side):
     if kind.startswith("bundle_") and not record["bundle_id"]:
         raise ValueError("Missing bundle ID")
     scenario = body.get("scenario", "")
-    if not isinstance(scenario, str) or (scenario and scenario not in SCENARIOS) or (kind == "scenario_selected" and not scenario):
+    if not isinstance(scenario, str) or (scenario and scenario not in SCENARIOS and scenario not in extra_scenarios) or (kind == "scenario_selected" and not scenario):
         raise ValueError("Invalid scenario")
     if scenario:
         record["scenario"] = scenario
@@ -602,11 +640,20 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.command == "GET" and path.path == "/setup-illustrations.png":
                 return self.respond(200, (ROOT / "static/setup-illustrations.png").read_bytes(), "image/png", cache="public, max-age=3600")
+            if self.command == "GET" and path.path in (
+                "/landing-hero.webp", "/landing-rakuten.webp", "/landing-product.webp",
+                "/landing-bundle.webp", "/landing-commission.webp",
+            ):
+                file = ROOT / "static" / path.path[1:]
+                return self.respond(200, file.read_bytes(), "image/webp", cache="public, max-age=3600")
             if self.command == "GET" and path.path in ("/", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css", "/widget.css"):
                 filename = {"/": "admin.html", "/admin": "admin.html", "/demo": "demo.html"}.get(path.path, path.path[1:])
                 types = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
                 file = ROOT / "static" / filename
-                return self.respond(200, file.read_bytes(), types[file.suffix])
+                content = file.read_bytes()
+                if path.path == "/":
+                    content = content.replace(b'<body class="console">', b'<body class="console public-landing">', 1)
+                return self.respond(200, content, types[file.suffix])
             if self.command == "GET" and path.path == "/woocommerce-plugin.zip":
                 buffer = BytesIO()
                 with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as package:
@@ -694,6 +741,7 @@ class Handler(BaseHTTPRequestHandler):
                 evidence = {}
                 with closing(connect()) as db:
                     scoped = db.execute("SELECT widget,title,analytics FROM connected_products WHERE site_id=? AND product_id=?", (site_id, product)).fetchone()
+                    settings = {**settings, "_occasion_overrides": occasion_overrides(db), "_custom_occasions": custom_occasions(db)}
                     if scenarios_enabled and settings.get("analytics_enabled", True) and (not scoped or scoped["analytics"]):
                         for row in db.execute("""SELECT json_extract(payload,'$.scenario') AS scenario,
                             COUNT(DISTINCT CASE WHEN event_type='offer_impression' THEN NULLIF(session_id,'') END) AS seen,
@@ -787,7 +835,8 @@ class Handler(BaseHTTPRequestHandler):
             demo = db.execute("SELECT settings FROM sites WHERE site_id='local-demo'").fetchone()
             settings = clean_settings({"origin": origin, "platform": platform, "preview": True, "enabled": True,
                                        "limit": 12, "merchants": json.loads(demo["settings"])["merchants"] if demo else [],
-                                       "default_rule": {"title": "Explore partner offers", "bundle": True}})
+                                       "default_rule": {"title": "Explore partner offers", "bundle": True},
+                                       "selected_scenarios": occasion_defaults(db)}, custom_occasions(db))
             settings["self_service"] = True
             now = int(time.time())
             db.execute("DELETE FROM self_service_stores WHERE created_at<=?", (now - 3600,))
@@ -809,8 +858,16 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def ingest(self, site, server_side, origin=""):
-        event = validate_event(self.read_json(), server_side)
+        body = self.read_json()
         with closing(connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sites WHERE site_id=?", (site,)).fetchone():
+                return self.respond(404, {"error": "Unknown store"}, origin=origin)
+            requested = body.get("scenario")
+            extra = (requested,) if isinstance(requested, str) and requested not in SCENARIOS and db.execute(
+                "SELECT 1 FROM custom_occasions WHERE id=?", (requested,)
+            ).fetchone() else ()
+            event = validate_event(body, server_side, extra)
             disabled = {row[0] for row in db.execute("SELECT product_id FROM connected_products WHERE site_id=? AND analytics=0", (site,))}
             if server_side and event.get("items"):
                 included = [item for item in event["items"] if item["product_id"] not in disabled]
@@ -839,6 +896,43 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(403, {"error": "This store is outside your account"})
             if path == "/admin/profile" and self.command == "GET":
                 return self.respond(200, {"role": "merchant" if scope else "operator", "site_id": scope})
+            if path in ("/admin/store-mode", "/admin/delete-store") and self.command == "POST":
+                if scope or self.headers.get("Origin") != self.server.base:
+                    return self.respond(403, {"error": "Operator access from the BuyGet console is required."})
+                body = self.read_json()
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute("SELECT settings FROM sites WHERE site_id=?", (site,)).fetchone()
+                if not row:
+                    return self.respond(404, {"error": "Store not found."})
+                if path == "/admin/delete-store":
+                    if site == "local-demo":
+                        raise ValueError("The shared storefront demo is required by BuyGet.")
+                    if body.get("confirmation") != site:
+                        raise ValueError("Enter the exact store ID to confirm deletion.")
+                    for table in ("events", "purchases", "merchant_access", "self_service_stores", "connection_checks",
+                                  "connected_products", "rakuten_workspaces", "rakuten_report_rows", "sites"):
+                        db.execute(f"DELETE FROM {table} WHERE site_id=?", (site,))
+                    db.execute("DELETE FROM network_profiles WHERE site=?", (site,))
+                    db.execute("DELETE FROM network_messages WHERE first=? OR second=?", (site, site))
+                    db.execute("DELETE FROM network_requests WHERE first=? OR second=?", (site, site))
+                    db.execute("DELETE FROM operator_audit WHERE site=? OR actor=?", (site, "store:" + site))
+                    operator_console.audit(db, "", "", "Store deleted", {"site_id": site})
+                    db.commit()
+                    return self.respond(200, {"deleted": site})
+                preview = body.get("preview")
+                if not isinstance(preview, bool):
+                    raise ValueError("Choose Published or Test mode.")
+                previous = json.loads(row["settings"])
+                if not preview and previous.get("self_service") and previous.get("preview"):
+                    check = db.execute("SELECT result FROM connection_checks WHERE site_id=?", (site,)).fetchone()
+                    result = json.loads(check["result"]) if check and check["result"] else {}
+                    if not (result.get("mount_found") and result.get("product_detected")):
+                        raise ValueError("Verify the installation on the current storefront before enabling live links.")
+                current = {**previous, "preview": preview}
+                db.execute("UPDATE sites SET settings=? WHERE site_id=?", (json.dumps(current), site))
+                operator_console.settings_audit(db, scope, site, previous, current)
+                db.commit()
+                return self.respond(200, {"preview": preview})
             if path in ("/admin/feed-health", "/admin/operator-reports", "/admin/change-history", "/admin/operator-pause"):
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
@@ -870,8 +964,72 @@ class Handler(BaseHTTPRequestHandler):
                     db.commit()
                     return self.respond(200, {"paused": paused})
             if path == "/admin/occasion-options" and self.command == "GET":
-                return self.respond(200, {"options": [{"id": key, "label": value[0]} for key, value in SCENARIOS.items()],
-                                          "defaults": DEFAULT_OCCASIONS, "limit": MAX_OCCASIONS})
+                overrides = occasion_overrides(db)
+                library = {**SCENARIOS, **custom_occasions(db)}
+                return self.respond(200, {"options": [{"id": key, "label": overrides.get(key, {}).get("label") or value[0],
+                    "enabled": overrides.get(key, {}).get("enabled", True)} for key, value in library.items()
+                    if not scope or overrides.get(key, {}).get("enabled", True)],
+                                          "defaults": occasion_defaults(db), "legacy_defaults": DEFAULT_OCCASIONS, "limit": MAX_OCCASIONS})
+            if path in ("/admin/occasion-draft", "/admin/occasion-defaults") and self.command == "POST":
+                if scope or self.headers.get("Origin") != self.server.base:
+                    return self.respond(403, {"error": "Operator access required"})
+                body = self.read_json()
+                if path == "/admin/occasion-defaults":
+                    db.execute("BEGIN IMMEDIATE")
+                    selection = body.get("selection")
+                    library = {*SCENARIOS, *custom_occasions(db)}
+                    overrides = occasion_overrides(db)
+                    if (not isinstance(selection, list) or len(selection) != MAX_OCCASIONS or any(
+                        not isinstance(key, str) or key not in library or not overrides.get(key, {}).get("enabled", True)
+                        for key in selection
+                    ) or len(set(selection)) != MAX_OCCASIONS):
+                        raise ValueError("Choose exactly 14 different available occasions.")
+                    before = occasion_defaults(db)
+                    db.execute("INSERT OR REPLACE INTO occasion_defaults VALUES (1,?)", (json.dumps(selection),))
+                    operator_console.audit(db, scope, "", "Default occasions",
+                                           {"selection": {"before": before, "after": selection}} if before != selection else {})
+                    db.commit()
+                    return self.respond(200, {"updated": True})
+                key, label, terms = draft_occasion(body)
+                if body.get("action") == "create":
+                    db.execute("BEGIN IMMEDIATE")
+                    if db.execute("SELECT 1 FROM custom_occasions WHERE id=?", (key,)).fetchone():
+                        raise ValueError("This occasion ID already exists.")
+                    if db.execute("SELECT COUNT(*) FROM custom_occasions").fetchone()[0] >= 100:
+                        raise ValueError("The custom occasion library is full.")
+                    db.execute("INSERT INTO custom_occasions VALUES (?,?,?)", (key, label, json.dumps(terms)))
+                    operator_console.audit(db, scope, "", f"Occasion created · {key}", {"label": {"before": None, "after": label}})
+                    db.commit()
+                    return self.respond(201, {"created": True, "id": key})
+                if body.get("action") != "preview":
+                    raise ValueError("Choose preview or create.")
+                target = site or "local-demo"
+                record = db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()
+                if not record:
+                    raise ValueError("Select a store to preview its approved feeds.")
+                settings = channel_settings(db, target, json.loads(record["settings"]))
+                trial = {**settings, "enabled": True, "merchant_paused": False, "operator_paused": False, "preview": True,
+                         "scenarios_enabled": True, "selected_scenarios": [key], "_custom_occasions": {key: (label, terms)},
+                         "rules": {"occasion-preview": {"title": label}}, "limit": 12}
+                result = offers(trial, "occasion-preview", key)
+                return self.respond(200, {"site": target, "offers": result["offers"] if result.get("scenario") == key else []})
+            if path == "/admin/occasion-control" and self.command == "POST":
+                if scope or self.headers.get("Origin") != self.server.base:
+                    return self.respond(403, {"error": "Operator access required"})
+                body = self.read_json()
+                key, label, enabled = (body.get(name) for name in ("id", "label", "enabled"))
+                library = {**SCENARIOS, **custom_occasions(db)}
+                if not isinstance(key, str) or key not in library or not isinstance(label, str) or not 1 <= len(label.strip()) <= 80 or not isinstance(enabled, bool):
+                    raise ValueError("Choose an occasion and enter a name of up to 80 characters.")
+                db.execute("BEGIN IMMEDIATE")
+                before = occasion_overrides(db).get(key, {"label": library[key][0], "enabled": True})
+                after = {"label": label.strip(), "enabled": enabled}
+                db.execute("INSERT OR REPLACE INTO occasion_overrides VALUES (?,?,?)", (key, after["label"], enabled))
+                operator_console.audit(db, scope, "", f"Occasion · {key}", {
+                    name: {"before": before[name], "after": after[name]} for name in after if before[name] != after[name]
+                })
+                db.commit()
+                return self.respond(200, {"updated": True})
             if path == "/admin/occasion-overview" and self.command == "GET":
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
@@ -886,16 +1044,21 @@ class Handler(BaseHTTPRequestHandler):
                     SUM(event_type='collection_item_saved') AS saves, SUM(event_type='offer_clicked') AS clicks
                     FROM events WHERE received_at>=? AND event_type IN ('offer_impression','collection_item_saved','offer_clicked')
                     AND scenario IS NOT NULL GROUP BY scenario""", (int(time.time()) - 30 * 86400,))}
-                return self.respond(200, [{"label": label, "stores": enabled[key], "default": key in DEFAULT_OCCASIONS,
+                overrides = occasion_overrides(db)
+                defaults = set(occasion_defaults(db))
+                return self.respond(200, [{"id": key, "label": overrides.get(key, {}).get("label") or label,
+                    "enabled": overrides.get(key, {}).get("enabled", True), "stores": enabled[key], "default": key in defaults,
                     **{name: counts.get(key, {}).get(name, 0) for name in ("impressions", "saves", "clicks")}}
-                    for key, (label, _) in SCENARIOS.items()])
+                    for key, (label, _) in {**SCENARIOS, **custom_occasions(db)}.items()])
             if path == "/admin/occasion-suggestions" and self.command == "GET":
                 target = scope or site
                 record = db.execute("SELECT settings FROM sites WHERE site_id=?", (target,)).fetchone()
                 if not record:
                     raise ValueError("Select a saved store first.")
                 settings = channel_settings(db, target, json.loads(record["settings"]))
-                options, _ = catalog_scenarios(storefront_catalog(settings), enabled_catalogs(settings))
+                options, _ = catalog_scenarios(storefront_catalog(settings), enabled_catalogs(settings), custom=custom_occasions(db))
+                overrides = occasion_overrides(db)
+                options = [option for option in options if overrides.get(option["id"], {}).get("enabled", True)]
                 return self.respond(200, {"suggested": [option["id"] for option in options[:MAX_OCCASIONS]]})
             if path == "/admin/store-network" and self.command in ("GET", "POST"):
                 target = scope or site
@@ -1054,9 +1217,23 @@ class Handler(BaseHTTPRequestHandler):
                 if path is not None and path.resolve() == CATALOG.resolve():
                     path = None
                 complete, relationships = unpack_relationships(partners)
+                shared_feeds = []
+                shared_mids = [key.split(":", 1)[1] for key in enabled_catalogs(store_settings) if key.startswith("rakuten:")]
+                if shared_mids:
+                    with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
+                        catalog.row_factory = sqlite3.Row
+                        shared_feeds = [dict(feed) for feed in catalog.execute("""SELECT p.merchant_id AS mid,p.name,
+                            COUNT(i.item_id) AS products, MAX(i.source_updated_at) AS updated
+                            FROM active_partners p LEFT JOIN storefront_items i
+                            ON i.network=p.network AND i.merchant_id=p.merchant_id AND i.kind='product'
+                            AND i.source='product-catalog'
+                            WHERE p.network='rakuten' AND p.advertiser_status='active'
+                            AND p.merchant_id IN (SELECT value FROM json_each(?))
+                            GROUP BY p.merchant_id,p.name ORDER BY p.name COLLATE NOCASE""", (json.dumps(shared_mids),))]
                 return self.respond(200, {"sid": sid, "partners": relationships, "relationships_complete": complete, "queued": queued,
                                           "offer_source": store_settings.get("offer_source", "shared"),
                                           "sftp_configured": path is not None, "feeds": feed_dates(path),
+                                          "shared_feeds": shared_feeds,
                                           "directory": rakuten_directory(source)})
             if path == "/admin/operator-password" and self.command == "POST":
                 if scope or self.headers.get("Origin") != self.server.base:
@@ -1254,7 +1431,8 @@ class Handler(BaseHTTPRequestHandler):
                     stored = json.loads(db.execute("SELECT settings FROM sites WHERE site_id=?", (scope,)).fetchone()["settings"])
                     settings = clean_settings({**stored, **{key: body[key] for key in
                         ("mount", "limit", "rules", "default_rule", "disabled_partners", "merchant_paused",
-                         "analytics_enabled", "layout", "scenarios_enabled", "saved_panel", "selected_scenarios", "market") if key in body}})
+                         "analytics_enabled", "layout", "scenarios_enabled", "saved_panel", "selected_scenarios", "market") if key in body}},
+                                              custom_occasions(db))
                     if stored.get("self_service"):
                         settings["self_service"] = True
                     settings["offer_source"] = stored.get("offer_source", "shared")
@@ -1270,9 +1448,10 @@ class Handler(BaseHTTPRequestHandler):
                 previous = json.loads(existing["settings"]) if existing else {}
                 new_allowed = {value if ":" in value else "rakuten:" + value for value in body.get("merchants", [])
                                if isinstance(value, str)}
-                settings = clean_settings({**body, "disabled_partners": [
+                settings = clean_settings({"selected_scenarios": previous.get("selected_scenarios", list(DEFAULT_OCCASIONS)) if existing else occasion_defaults(db),
+                                           **body, "disabled_partners": [
                     value for value in previous.get("disabled_partners", []) if value in new_allowed
-                ], "merchant_paused": previous.get("merchant_paused", False)})
+                ], "merchant_paused": previous.get("merchant_paused", False)}, custom_occasions(db))
                 settings["offer_source"] = previous.get("offer_source", "shared")
                 settings["own_sid"] = previous.get("own_sid", "")
                 settings["operator_paused"] = previous.get("operator_paused", False)
@@ -1305,9 +1484,30 @@ class Handler(BaseHTTPRequestHandler):
                 record = db.execute("SELECT settings FROM sites WHERE site_id=?", (scope or site,)).fetchone()
                 if not record:
                     return self.respond(404, {"error": "Unknown store"})
-                settings = channel_settings(db, scope or site, {**json.loads(record["settings"]), "preview": True})
+                settings = channel_settings(db, scope or site, {**json.loads(record["settings"]), "preview": True,
+                                            "_occasion_overrides": occasion_overrides(db), "_custom_occasions": custom_occasions(db)})
                 result = offers(settings, product)
                 return self.respond(200, result if settings.get("_own_rakuten") else active_gift_promotions(result))
+            if path == "/admin/analytics-events" and self.command == "GET":
+                site = scope or site
+                days = int(query.get("days", ["30"])[0])
+                size = int(query.get("size", ["15"])[0])
+                page = int(query.get("page", ["1"])[0])
+                if days not in (7, 30, 90) or size not in (15, 30, 50) or page < 1:
+                    raise ValueError("Choose a valid reporting window and page.")
+                since = int(time.time()) - days * 86400
+                latest = db.execute("SELECT COALESCE(MAX(rowid), 0) FROM events WHERE site_id=?", (site,)).fetchone()[0]
+                snapshot = min(latest, max(0, int(query.get("snapshot", [str(latest)])[0])))
+                match = (site, since, snapshot)
+                total = db.execute("SELECT COUNT(*) FROM events WHERE site_id=? AND received_at>=? AND rowid<=?", match).fetchone()[0]
+                pages = max(1, (total + size - 1) // size)
+                page = min(page, pages)
+                rows = db.execute("""SELECT event_type, product_id, received_at, source,
+                    COALESCE(json_extract(payload, '$.action'), '') AS action FROM events
+                    WHERE site_id=? AND received_at>=? AND rowid<=?
+                    ORDER BY received_at DESC, rowid DESC LIMIT ? OFFSET ?""", (*match, size, (page - 1) * size)).fetchall()
+                return self.respond(200, {"rows": [dict(row) for row in rows], "page": page, "pages": pages,
+                                          "total": total, "snapshot": snapshot})
             if path == "/admin/analytics" and self.command == "GET":
                 site = scope or site
                 days = int(query.get("days", ["30"])[0])

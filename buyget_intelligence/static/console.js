@@ -136,95 +136,151 @@ function renderRules() {
   if (!list.childElementCount) list.textContent = "No product rules yet.";
 }
 
-async function analytics() {
+function analyticsGroup(label, content, expanded) {
+  const block = document.createElement("details");
+  block.className = "analytics-section";
+  block.open = expanded.has(label);
+  const heading = document.createElement("summary");
+  heading.textContent = label;
+  const wrapper = document.createElement("div");
+  wrapper.className = "analytics-table";
+  wrapper.append(content);
+  block.append(heading, wrapper);
+  return block;
+}
+
+let analyticsRequest = 0;
+let eventRequest = 0;
+let eventPage = 1;
+let eventFilter = "";
+let eventSnapshot = "";
+async function loadRecentEvents(page = eventPage, refresh = false) {
+  const log = byId("recentEvents");
+  if (!log.open) return;
   const id = byId("sites").value;
-  byId("analytics").replaceChildren();
-  if (!id) return;
   const days = byId("reportDays").value;
-  if (byId("bundleInsights").open && !bundleDemo) loadBundleInsights().catch(showError);
-  const {events, products, offers, engagement, actions, recent, scenarios, activity, stages, relationships = []} = await admin(`analytics?site=${encodeURIComponent(id)}&days=${days}`);
-  if (byId("sites").value !== id || byId("reportDays").value !== days) return;
-  if (!events.length) {
-    byId("analytics").textContent = "No events yet.";
+  const size = byId("eventPageSize").value;
+  const filter = JSON.stringify([id, days, size]);
+  const rows = byId("recentEventRows");
+  const status = byId("eventPageStatus");
+  const previous = byId("previousEvents");
+  const next = byId("nextEvents");
+  if (filter !== eventFilter) {
+    eventFilter = filter;
+    page = 1;
+    eventPage = 1;
+    eventSnapshot = "";
+    rows.replaceChildren();
+    status.textContent = "";
+  }
+  if (!id) {
+    previous.disabled = next.disabled = true;
     return;
   }
-  const overview = document.createElement("p");
-  const orders = events.find((row) => row.event_type === "purchase_completed")?.events ?? 0;
-  overview.textContent = `${engagement.sessions} sessions · ${engagement.active_seconds} seconds engaged · ${engagement.full_scroll_sessions} sessions reached the bottom · ${orders} confirmed orders`;
-  byId("analytics").replaceChildren(overview,
-    table(["Event", "Events", "Sessions"], events.map((row) => [eventLabels[row.event_type] || row.event_type, row.events, row.sessions])),
-    table(["Product", "Views", "Cart adds", "Partner clicks", "Offer saves", "Orders", "Units"],
-      products.map((row) => [row.product_id, row.views, row.adds, row.clicks, row.saves, row.orders ?? "—", row.units ?? "—"])),
-  );
-  const sessionSummary = document.createElement("div");
-  sessionSummary.className = "session-summary";
-  const metrics = [
-    ["Saw widget", stages.widget], ["Saved an item", stages.saved], ["Used store cart", stages.native_cart],
-    ["Started checkout", stages.checkout], ["Purchased", stages.purchased],
-  ];
-  const maximum = Math.max(1, ...metrics.map(([, value]) => value));
-  for (const [label, value] of metrics) {
-    const tile = document.createElement("div");
-    const total = document.createElement("strong");
-    total.textContent = value;
-    const meter = document.createElement("span");
-    meter.className = "metric-bar";
-    meter.setAttribute("aria-hidden", "true");
-    const fill = document.createElement("span");
-    fill.style.width = `${value * 100 / maximum}%`;
-    meter.append(fill);
-    tile.append(total, document.createTextNode(label), meter);
-    sessionSummary.append(tile);
-  }
-  const activityHeading = document.createElement("h3");
-  activityHeading.textContent = "Sessions by activity";
-  overview.after(activityHeading, sessionSummary);
-  if (activity.length) {
-    const daily = document.createElement("details");
-    const caption = document.createElement("summary");
-    caption.textContent = "Daily activity (UTC)";
-    daily.append(caption, table(["Day", "Views", "Saves", "Cart adds", "Purchases"],
-      activity.map((row) => [row.day, row.views, row.saves, row.cart_adds, row.purchases])));
-    const series = document.createElement("select");
-    for (const [label, key] of [["Product views", "views"], ["Partner clicks", "clicks"], ["Saves", "saves"], ["Cart adds", "cart_adds"], ["Confirmed orders", "purchases"]]) {
-      series.add(new Option(label, key));
+  if (refresh && page === 1) eventSnapshot = "";
+  const request = ++eventRequest;
+  const params = new URLSearchParams({site: id, days, size, page});
+  if (eventSnapshot) params.set("snapshot", eventSnapshot);
+  previous.disabled = next.disabled = true;
+  try {
+    const result = await admin(`analytics-events?${params}`);
+    if (request !== eventRequest || !log.open || byId("sites").value !== id || byId("reportDays").value !== days) return;
+    eventSnapshot = String(result.snapshot);
+    eventPage = result.page;
+    rows.replaceChildren();
+    if (result.total) {
+      rows.append(table(["Time", "Event", "Product", "Source"], result.rows.map((row) => [
+        new Date(row.received_at * 1000).toLocaleString("en-US"),
+        actionLabels[row.action] || eventLabels[row.event_type] || row.event_type,
+        row.product_id || "—", row.source === "server" ? "Server" : "Browser",
+      ])));
     }
-    const label = document.createElement("label");
-    label.append("Daily activity (UTC)", series);
-    const chart = document.createElement("div");
-    const draw = () => chart.replaceChildren(metricChart(activity, "day", series.value));
-    series.addEventListener("change", draw);
-    draw();
-    byId("analytics").append(label, chart, daily);
+    status.textContent = result.total ? `Page ${eventPage} of ${result.pages} · ${result.total} events` : "No events in this period.";
+    previous.disabled = eventPage <= 1;
+    next.disabled = eventPage >= result.pages;
+  } catch (error) {
+    if (request !== eventRequest) return;
+    status.textContent = error.message;
+    previous.disabled = eventPage <= 1;
   }
-  if (offers.length) byId("analytics").append(table(["Product", "Offer", "Impressions", "Clicks", "Saves"],
-    offers.map((row) => [row.product_id, row.offer_id, row.impressions, row.clicks, row.saves])));
-  if (actions.length) byId("analytics").append(table(["Product interaction", "Events"],
-    actions.map((row) => [actionLabels[row.action] || row.action, row.events])));
-  if (scenarios?.length) byId("analytics").append(table(["Scenario", "Selections", "Impressions", "Saves", "Clicks"],
-    scenarios.map((row) => [row.scenario, row.selections, row.impressions, row.saves, row.clicks])));
-  const relations = document.createElement("details");
-  const relationsLabel = document.createElement("summary");
-  relationsLabel.textContent = "Products shoppers interact with together";
-  relations.append(relationsLabel);
-  if (relationships.length) {
-    const stageNames = {product_viewed: "Viewed in one session", product_added_to_cart: "Added in one session",
-      purchase_completed: "Purchased in one order"};
-    relations.append(table(["Product A", "Product B", "Relationship", "Sessions or orders"], relationships.map((row) => [
+}
+byId("recentEvents").addEventListener("toggle", () => loadRecentEvents(eventPage, true));
+byId("previousEvents").addEventListener("click", () => loadRecentEvents(eventPage - 1));
+byId("nextEvents").addEventListener("click", () => loadRecentEvents(eventPage + 1));
+byId("eventPageSize").addEventListener("change", () => loadRecentEvents(1, true));
+
+async function analytics() {
+  const request = ++analyticsRequest;
+  const id = byId("sites").value;
+  const days = byId("reportDays").value;
+  const output = byId("analytics");
+  if (output.dataset.report !== JSON.stringify([id, days])) output.replaceChildren();
+  if (!id) {
+    byId("recentEvents").hidden = true;
+    return;
+  }
+  byId("recentEvents").hidden = false;
+  if (eventPage === 1 || eventFilter !== JSON.stringify([id, days, byId("eventPageSize").value])) loadRecentEvents(eventPage, true);
+  if (byId("bundleInsights").open && !bundleDemo) loadBundleInsights().catch(showError);
+  const {events, products, offers, engagement, actions, scenarios, activity, stages, relationships = []} = await admin(`analytics?site=${encodeURIComponent(id)}&days=${days}`);
+  if (request !== analyticsRequest || byId("sites").value !== id || byId("reportDays").value !== days) return;
+  const expanded = new Set([...output.querySelectorAll("details[open] > summary")].map((heading) => heading.textContent));
+  const chartMetric = byId("dailyActivityMetric")?.value || "views";
+  output.dataset.report = JSON.stringify([id, days]);
+  if (!events.length) {
+    output.textContent = "No activity in this reporting window.";
+    return;
+  }
+  const totals = Object.fromEntries(events.map((row) => [row.event_type, row.events]));
+  const summary = document.createElement("div");
+  summary.className = "analytics-kpis";
+  for (const [label, value] of [["Sessions", engagement.sessions], ["Product views", totals.product_viewed],
+    ["Partner clicks", totals.offer_clicked], ["Confirmed orders", totals.purchase_completed]]) {
+    const card = document.createElement("div");
+    const total = document.createElement("strong");
+    total.textContent = (value ?? 0).toLocaleString("en-US");
+    card.append(total, document.createTextNode(label));
+    summary.append(card);
+  }
+  const engagementNote = document.createElement("p");
+  engagementNote.textContent = `${engagement.active_seconds.toLocaleString("en-US")} seconds engaged · ${engagement.full_scroll_sessions} sessions reached the bottom`;
+  output.replaceChildren(summary, engagementNote);
+  const series = document.createElement("select");
+  series.id = "dailyActivityMetric";
+  for (const [label, key] of [["Product views", "views"], ["Partner clicks", "clicks"], ["Saves", "saves"], ["Cart adds", "cart_adds"], ["Confirmed orders", "purchases"]]) {
+    series.add(new Option(label, key));
+  }
+  series.value = chartMetric;
+  const label = document.createElement("label");
+  label.append("Daily activity (UTC)", series);
+  const chart = document.createElement("div");
+  chart.className = "analytics-chart";
+  const draw = () => chart.replaceChildren(metricChart(activity, "day", series.value));
+  series.addEventListener("change", draw);
+  draw();
+  output.append(label, chart, analyticsGroup("Daily totals", table(["Day", "Views", "Clicks", "Saves", "Cart adds", "Orders"],
+    activity.map((row) => [row.day, row.views, row.clicks, row.saves, row.cart_adds, row.purchases])), expanded));
+  const stagesTable = table(["Activity", "Sessions"], [["Saw widget", stages.widget], ["Saved an item", stages.saved],
+    ["Used store cart", stages.native_cart], ["Started checkout", stages.checkout], ["Purchased", stages.purchased]]);
+  output.append(analyticsGroup("Sessions by activity", stagesTable, expanded));
+  const groups = [
+    ["Product performance", ["Product", "Views", "Cart adds", "Partner clicks", "Offer saves", "Orders", "Units"],
+      products.map((row) => [row.product_id, row.views, row.adds, row.clicks, row.saves, row.orders, row.units])],
+    ["Partner offer performance", ["Product", "Offer", "Impressions", "Clicks", "Saves"],
+      offers.map((row) => [row.product_id, row.offer_id, row.impressions, row.clicks, row.saves])],
+    ["Shopping occasions", ["Scenario", "Selections", "Impressions", "Saves", "Clicks"],
+      scenarios.map((row) => [row.scenario, row.selections, row.impressions, row.saves, row.clicks])],
+    ["Product interactions", ["Interaction", "Events"], actions.map((row) => [actionLabels[row.action] || row.action, row.events])],
+    ["Event totals", ["Event", "Events", "Sessions"], events.map((row) => [eventLabels[row.event_type] || row.event_type, row.events, row.sessions])],
+  ];
+  for (const [title, columns, rows] of groups) {
+    if (rows.length) output.append(analyticsGroup(title, table(columns, rows), expanded));
+  }
+  const stageNames = {product_viewed: "Viewed in one session", product_added_to_cart: "Added in one session", purchase_completed: "Purchased in one order"};
+  if (relationships.length) output.append(analyticsGroup("Products shoppers interact with together",
+    table(["Product A", "Product B", "Relationship", "Sessions or orders"], relationships.map((row) => [
       row.first_product, row.second_product, stageNames[row.stage], row.samples,
-    ])));
-  } else {
-    const empty = document.createElement("p");
-    empty.textContent = "Pairs appear after shoppers view or add multiple products in the same session, or after a confirmed order contains multiple products.";
-    relations.append(empty);
-  }
-  byId("analytics").append(relations);
-  const timeline = document.createElement("h3");
-  timeline.textContent = "Recent events";
-  byId("analytics").append(timeline, table(["Time", "Event", "Product", "Source"], recent.map((row) => [
-    new Date(row.received_at * 1000).toLocaleString("en-US"), actionLabels[row.action] || eventLabels[row.event_type] || row.event_type,
-    row.product_id || "—", row.source === "server" ? "Server" : "Browser",
-  ])));
+    ])), expanded));
 }
 
 async function select() {
@@ -233,14 +289,17 @@ async function select() {
   if (document.querySelector('[data-view="rakuten"][aria-current="page"]')) loadRakutenWorkspace();
   const mode = byId("storeMode");
   mode.hidden = !site;
+  mode.disabled = profile?.role !== "operator";
+  byId("deleteStore").hidden = !site || site.site_id === "local-demo" || profile?.role !== "operator";
   if (site) {
     const state = site.operator_paused || site.merchant_paused || !site.enabled ? "paused" : site.preview ? "preview" : "live";
     mode.dataset.state = state;
-    mode.textContent = {paused: "Widget paused", preview: "Preview mode", live: "Retailer links live"}[state];
+    mode.textContent = {paused: "Widget paused", preview: "Test mode", live: "Published"}[state];
   }
   form.reset();
   const savedOccasions = site?.selected_scenarios;
-  selectedOccasions = Array.isArray(savedOccasions) ? new Set(savedOccasions) : null;
+  selectedOccasions = Array.isArray(savedOccasions) ? new Set(savedOccasions)
+    : site && occasionLibrary ? new Set(occasionLibrary.legacy_defaults) : null;
   byId("occasionStatus").textContent = "";
   renderOccasionPicker();
   byId("rulePreview").textContent = "";
@@ -317,6 +376,7 @@ async function load(id) {
   byId("sites").replaceChildren(...(merchant ? [] : [new Option("New store", "")]), ...sites.map((site) => new Option(site.site_id, site.site_id)));
   byId("sites").value = id || sites[0]?.site_id || "";
   await select();
+  document.body.classList.add("workspace-open");
   byId("workspace").hidden = false;
   byId("loginForm").hidden = true;
   byId("registration").hidden = true;
@@ -335,15 +395,17 @@ let selectedOccasions;
 function renderOccasionPicker() {
   if (!occasionLibrary) return;
   const selected = selectedOccasions || new Set(occasionLibrary.defaults);
+  const valid = new Set(occasionLibrary.options.filter((entry) => entry.enabled !== false).map((entry) => entry.id));
+  const activeCount = [...selected].filter((key) => valid.has(key)).length;
   const search = byId("occasionSearch").value.trim().toLowerCase();
-  byId("occasionCount").textContent = `(${selected.size}/${occasionLibrary.limit})`;
+  byId("occasionCount").textContent = `(${activeCount}/${occasionLibrary.limit})`;
   const items = occasionLibrary.options.filter((entry) => entry.label.toLowerCase().includes(search)).map((entry) => {
     const label = document.createElement("label");
     label.className = "check";
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.checked = selected.has(entry.id);
-    input.disabled = !input.checked && selected.size >= occasionLibrary.limit;
+    input.checked = entry.enabled !== false && selected.has(entry.id);
+    input.disabled = entry.enabled === false || (!input.checked && activeCount >= occasionLibrary.limit);
     input.addEventListener("change", () => {
       if (input.checked) selected.add(entry.id);
       else selected.delete(entry.id);
@@ -352,7 +414,7 @@ function renderOccasionPicker() {
       [...byId("occasionOptions").querySelectorAll("input")].find((choice) => choice.value === entry.id)?.focus();
     });
     input.value = entry.id;
-    label.append(input, entry.label);
+    label.append(input, entry.enabled === false ? `${entry.label} · Hidden globally` : entry.label);
     return label;
   });
   byId("occasionOptions").replaceChildren(...items);
@@ -383,13 +445,137 @@ byId("occasionSuggest").addEventListener("click", async (event) => {
   } catch (error) { if (site === byId("sites").value) output.textContent = error.message; }
   finally { button.disabled = !byId("sites").value; }
 });
+let occasionOverviewData = [];
+let defaultOccasionDraft;
+function renderOccasionDefaults() {
+  if (!occasionLibrary) return;
+  const selected = defaultOccasionDraft || new Set(occasionLibrary.defaults);
+  const options = occasionLibrary.options.filter((row) => row.enabled !== false);
+  const valid = new Set(options.map((row) => row.id));
+  for (const key of selected) if (!valid.has(key)) selected.delete(key);
+  const output = byId("occasionDefaultOptions");
+  output.replaceChildren(...options.map((row) => {
+    const label = document.createElement("label");
+    label.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = row.id;
+    input.checked = selected.has(row.id);
+    input.disabled = !input.checked && selected.size >= occasionLibrary.limit;
+    input.addEventListener("change", () => {
+      if (input.checked) selected.add(row.id);
+      else selected.delete(row.id);
+      defaultOccasionDraft = selected;
+      renderOccasionDefaults();
+      [...output.querySelectorAll("input")].find((choice) => choice.value === row.id)?.focus();
+    });
+    label.append(input, row.label);
+    return label;
+  }));
+  defaultOccasionDraft = selected;
+  const save = byId("occasionDefaultSave");
+  save.disabled = selected.size !== occasionLibrary.limit;
+  save.textContent = `Save starter set (${selected.size}/${occasionLibrary.limit})`;
+}
+byId("occasionDefaultEditor").addEventListener("toggle", (event) => {
+  if (event.currentTarget.open) renderOccasionDefaults();
+});
+byId("occasionDefaultSave").addEventListener("click", async () => {
+  const button = byId("occasionDefaultSave");
+  const status = byId("occasionDefaultStatus");
+  button.disabled = true;
+  try {
+    await admin("occasion-defaults", {selection: [...defaultOccasionDraft]});
+    occasionLibrary = await admin("occasion-options");
+    occasionOverviewData = await admin("occasion-overview");
+    defaultOccasionDraft = null;
+    renderOccasionOverview();
+    renderOccasionPicker();
+    status.textContent = "Starter set saved for new stores.";
+  } catch (error) { status.textContent = error.message; }
+  finally { renderOccasionDefaults(); }
+});
+byId("occasionCreateForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const action = event.submitter.value;
+  const data = Object.fromEntries(new FormData(form));
+  const site = byId("sites").value;
+  const status = byId("occasionDraftStatus");
+  const output = byId("occasionDraftMatches");
+  for (const button of form.querySelectorAll("button")) button.disabled = true;
+  try {
+    const result = await admin(`occasion-draft?site=${encodeURIComponent(site)}`, {
+      ...data, action, terms: data.terms.split(/\r?\n/).map((term) => term.trim()).filter(Boolean),
+    });
+    output.replaceChildren();
+    if (action === "create") {
+      status.textContent = "Occasion created. It can now be selected in store settings or in the starter set.";
+      form.reset();
+      occasionLibrary = await admin("occasion-options");
+      occasionOverviewData = await admin("occasion-overview");
+      renderOccasionOverview();
+      renderOccasionPicker();
+      if (byId("occasionDefaultEditor").open) renderOccasionDefaults();
+      return;
+    }
+    status.textContent = result.offers.length ? `${result.offers.length} sample matches · ${result.site}`
+      : `No matching products in the approved feeds for ${result.site}.`;
+    for (const offer of result.offers) {
+      const row = document.createElement("article");
+      const title = document.createElement("strong");
+      title.textContent = offer.title;
+      const detail = document.createElement("p");
+      detail.textContent = [offer.merchant, offer.price && `${offer.price} ${offer.currency}`].filter(Boolean).join(" · ");
+      row.append(title, detail);
+      output.append(row);
+    }
+  } catch (error) { status.textContent = error.message; }
+  finally { for (const button of form.querySelectorAll("button")) button.disabled = false; }
+});
+function renderOccasionOverview() {
+  const output = byId("occasionOverviewRows");
+  const query = byId("occasionOverviewSearch").value.trim().toLowerCase();
+  const rows = occasionOverviewData.filter((row) => `${row.id} ${row.label}`.toLowerCase().includes(query));
+  const view = table(["Occasion", "Available to stores", "Default", "Stores selecting it", "Impressions", "Saves", "Clicks", "Action"],
+    rows.map((row) => ["", "", row.default ? "Yes" : "—", row.stores, row.impressions, row.saves, row.clicks, ""]));
+  rows.forEach((row, index) => {
+    const cells = view.tBodies[0].rows[index].cells;
+    const title = document.createElement("input");
+    title.value = row.label;
+    title.maxLength = 80;
+    title.setAttribute("aria-label", `Name for ${row.label}`);
+    const enabled = document.createElement("input");
+    enabled.type = "checkbox";
+    enabled.checked = row.enabled;
+    enabled.setAttribute("aria-label", `Make ${row.label} available to stores`);
+    cells[0].append(title);
+    cells[1].append(enabled);
+    const status = document.createElement("small");
+    status.setAttribute("role", "status");
+    const save = operatorButton("Save occasion", async () => {
+      try {
+        if (row.enabled && !enabled.checked && !confirm("Hide this occasion for all stores?")) return;
+        await admin("occasion-control", {id: row.id, label: title.value, enabled: enabled.checked});
+        row.label = title.value.trim();
+        row.enabled = enabled.checked;
+        status.textContent = "Saved.";
+        occasionLibrary = await admin("occasion-options");
+        renderOccasionPicker();
+        if (byId("occasionDefaultEditor").open) renderOccasionDefaults();
+      } catch (error) { status.textContent = error.message; }
+    });
+    cells[7].append(save, status);
+  });
+  output.replaceChildren(view);
+}
+byId("occasionOverviewSearch").addEventListener("input", renderOccasionOverview);
 byId("occasionOverview").addEventListener("toggle", async (event) => {
   if (!event.currentTarget.open) return;
   const output = byId("occasionOverviewRows");
   try {
-    const rows = await admin("occasion-overview");
-    output.replaceChildren(table(["Occasion", "Default", "Stores selecting it", "Impressions", "Saves", "Clicks"],
-      rows.map((row) => [row.label, row.default ? "Yes" : "—", row.stores, row.impressions, row.saves, row.clicks])));
+    occasionOverviewData = await admin("occasion-overview");
+    renderOccasionOverview();
   } catch (error) { output.textContent = error.message; }
 });
 
@@ -640,6 +826,9 @@ async function loadRakutenWorkspace() {
   const site = rakutenSite();
   const status = byId("rakutenWorkspaceStatus");
   rakutenWorkspace = null;
+  byId("rakutenActiveSource").textContent = site ? "Loading offer source…" : "Select a saved store first.";
+  byId("sharedRakutenRows").replaceChildren();
+  byId("useSharedRakuten").hidden = true;
   byId("rakutenWorkspaceRows").replaceChildren();
   byId("rakutenFeedStatus").textContent = "";
   byId("rakutenSwitch").disabled = true;
@@ -660,16 +849,66 @@ async function loadRakutenWorkspace() {
     const markets = [...new Set(Object.values(data.directory).map((row) => row.market))].sort();
     market.replaceChildren(new Option("All markets", ""), ...markets.map((name) => new Option(name)));
     if (markets.includes(selectedMarket)) market.value = selectedMarket;
-    byId("rakutenSwitch").disabled = data.offer_source !== "own" && !data.sftp_configured;
+    const isOwn = data.offer_source === "own";
+    const eligible = Object.keys(data.feeds).some((mid) => data.partners[mid]?.status === "active" && data.partners[mid]?.advertiser_status !== "inactive");
+    byId("rakutenActiveSource").textContent = isOwn ? "Active source: Your Rakuten channel" : "Active source: Shared BuyGet feeds";
+    byId("useSharedRakuten").hidden = !isOwn;
+    byId("rakutenSwitch").disabled = isOwn || !data.sftp_configured || !eligible;
     byId("rakutenFeedStatus").textContent = data.sftp_configured
       ? "Private feed catalog connected. Imports are shown separately from partnership status."
       : "A private SFTP catalog can be connected by the BuyGet operator.";
     byId("rakutenChannel").elements.sid.value = data.sid;
+    byId("rakutenChannel").elements.token.value = "";
+    const filter = byId("rakutenFilter");
+    const hasRelationships = Boolean(data.sid) && (data.relationships_complete || Object.keys(data.partners).length > 0);
+    for (const option of filter.options) {
+      option.disabled = (["pending", "active"].includes(option.value) && !hasRelationships)
+        || (option.value === "not-applied" && !data.relationships_complete);
+    }
+    if (filter.selectedOptions[0]?.disabled) filter.value = "all";
+    byId("rakutenFilterHelp").textContent = hasRelationships
+      ? "Directory filters are available. Partnership statuses reflect the last sync for this channel."
+      : "Search, market and feed filters work without a token. Sync a channel to unlock Pending and Active filters.";
     status.textContent = Object.keys(data.directory).length ? "" : "The advertiser directory is unavailable on this server.";
     renderRakutenWorkspace();
+    renderSharedRakuten();
   } catch (error) {
-    if (request === rakutenRequest) status.textContent = error.message;
+    if (request === rakutenRequest) {
+      status.textContent = error.message;
+      byId("rakutenActiveSource").textContent = error.message;
+    }
   }
+}
+
+function showRakutenSource(source) {
+  byId("rakutenSharedSource").hidden = source !== "shared";
+  byId("rakutenOwnSource").hidden = source !== "own";
+  for (const button of document.querySelectorAll("[data-rakuten-source]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.rakutenSource === source));
+  }
+}
+for (const button of document.querySelectorAll("[data-rakuten-source]")) {
+  button.addEventListener("click", () => showRakutenSource(button.dataset.rakutenSource));
+}
+function renderSharedRakuten() {
+  const output = byId("sharedRakutenRows");
+  const query = byId("sharedRakutenSearch").value.trim().toLowerCase();
+  const feeds = (rakutenWorkspace?.shared_feeds || []).filter((row) => `${row.name} ${row.mid}`.toLowerCase().includes(query));
+  if (!feeds.length) { output.textContent = "No shared feeds match."; return; }
+  output.replaceChildren(table(["Advertiser", "MID", "Snapshot products", "Latest snapshot"], feeds.map(
+    (row) => [row.name, row.mid, row.products, row.updated || "—"]
+  )));
+}
+byId("sharedRakutenSearch").addEventListener("input", renderSharedRakuten);
+
+const rakutenRegions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], {type: "region"}) : null;
+function matchesShipping(value, query) {
+  if (!query) return true;
+  if (value === "Unknown") return query === "unknown";
+  const codes = value.split("|").map((code) => code.trim()).filter(Boolean);
+  if (/^[a-z]{2}$/.test(query)) return codes.includes(query === "uk" ? "GB" : query.toUpperCase());
+  return codes.some((code) => /^[A-Z]{2}$/.test(code) &&
+    rakutenRegions?.of(code)?.toLowerCase().includes(query));
 }
 
 function rakutenMatches() {
@@ -685,9 +924,9 @@ function rakutenMatches() {
       status: partners[mid]?.status || (rakutenWorkspace.relationships_complete ? "not-applied" : "unknown"),
       state: queued[mid], feed: directory[mid]?.feed_offered, imported: feeds[mid],
       market: directory[mid]?.market || "Unknown", shipping: directory[mid]?.ships_to || "Unknown",
-      website: directory[mid]?.website || ""}))
+      website: directory[mid]?.website || "", rakutenSiteId: directory[mid]?.rakuten_site_id || ""}))
     .filter((row) => (!search || `${row.name} ${row.mid}`.toLowerCase().includes(search)) &&
-      (!market || row.market === market) && (!shipping || row.shipping.toLowerCase().includes(shipping)) &&
+      (!market || row.market === market) && matchesShipping(row.shipping, shipping) &&
       (!feed || (feed === "imported" ? row.imported : row.feed || row.imported)) &&
       (filter === "all" || row.status === filter
       || (filter === "queued" && row.state)))
@@ -711,7 +950,6 @@ function rakutenCandidate(row) {
 const rakutenDashboard = "https://publisher.rakutenadvertising.com/";
 const rakutenSearch = new URL("advertisers/search", rakutenDashboard).href;
 const knownRakutenOffers = {"53966": "1925013", "54394": "2173651"};
-let rakutenApplication;
 
 function directRakutenOffer(value, mid) {
   try {
@@ -722,59 +960,16 @@ function directRakutenOffer(value, mid) {
   } catch { return ""; }
 }
 
-function rakutenOfferFor(row) {
+function rakutenPageFor(row) {
+  if (/^[0-9]{1,20}$/.test(row.rakutenSiteId)) {
+    return new URL(`sites/${row.rakutenSiteId}/overview`, rakutenDashboard).href;
+  }
   const key = `buyget:rakuten-offer:${rakutenSite()}:${rakutenWorkspace.sid}:${row.mid}`;
   let saved = "";
   try { saved = directRakutenOffer(localStorage.getItem(key), row.mid); } catch { /* Storage can be disabled. */ }
   const id = knownRakutenOffers[row.mid];
-  return {key, offer: saved || (id ? new URL(`advertisers/${row.mid}/offers/${id}/details`, rakutenDashboard).href : "")};
+  return saved || (id ? new URL(`advertisers/${row.mid}/offers/${id}/details`, rakutenDashboard).href : "");
 }
-
-function rakutenReviewUrl(offer) {
-  if (!offer) return rakutenSearch;
-  const url = new URL(offer);
-  url.hash = "buyget-review";
-  return url.href;
-}
-
-function openRakutenApplication(row) {
-  const dialog = byId("rakutenApplyDialog");
-  const {key, offer} = rakutenOfferFor(row);
-  rakutenApplication = {key, mid: row.mid};
-  byId("rakutenApplyTitle").textContent = `Apply to ${row.name}`;
-  byId("rakutenApplyDetails").textContent = `MID ${row.mid} · ${row.market} · SID ${rakutenWorkspace.sid || "select your channel in Rakuten"}`;
-  byId("rakutenOfferUrl").value = offer;
-  byId("rakutenApplyOpen").href = rakutenReviewUrl(offer);
-  byId("rakutenOfferLinkStatus").textContent = offer ? "Ready to open this offer in Rakuten."
-    : "Paste a direct offer URL, or copy the MID to find the advertiser in Rakuten.";
-  byId("rakutenApplyCopy").dataset.mid = row.mid;
-  dialog.showModal();
-}
-byId("rakutenOfferLinkForm").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const {key, mid} = rakutenApplication;
-  const input = byId("rakutenOfferUrl");
-  const status = byId("rakutenOfferLinkStatus");
-  const value = input.value.trim();
-  const url = directRakutenOffer(value, mid);
-  if (value && !url) {
-    status.textContent = `Use a Rakuten offer details URL for MID ${mid}.`;
-    return;
-  }
-  byId("rakutenApplyOpen").href = rakutenReviewUrl(url);
-  try {
-    if (url) localStorage.setItem(key, url);
-    else localStorage.removeItem(key);
-    status.textContent = url ? "Direct offer link saved." : "Saved link removed.";
-    if (rakutenWorkspace) renderRakutenWorkspace();
-  } catch { status.textContent = "Link updated for this dialog. Browser storage is unavailable."; }
-});
-byId("rakutenApplyCopy").addEventListener("click", async (event) => {
-  const button = event.currentTarget;
-  const mid = button.dataset.mid;
-  try { await navigator.clipboard.writeText(mid); button.textContent = `Copied MID ${mid}`; }
-  catch { button.textContent = `Search for MID ${mid}`; }
-});
 
 function renderRakutenWorkspace() {
   const matches = rakutenMatches();
@@ -819,26 +1014,15 @@ function renderRakutenWorkspace() {
       return link;
     };
     if (row.website) actions.append(newTab("Store website ↗", row.website));
-    if (rakutenCandidate(row)) {
-      const {offer} = rakutenOfferFor(row);
-      if (offer) actions.append(newTab("Review and apply ↗", rakutenReviewUrl(offer)));
-      else actions.append(button("Find Rakuten offer", () => {
-        byId("rakutenApplyCopy").textContent = "Copy advertiser MID";
-        openRakutenApplication(row);
-      }));
-    }
+    const rakutenPage = rakutenPageFor(row);
+    actions.append(newTab(rakutenPage ? "Open in Rakuten ↗" : "Search in Rakuten ↗", rakutenPage || rakutenSearch));
     if (row.state) {
-      const link = document.createElement("a");
-      link.href = "https://publisher.rakutenadvertising.com/";
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "Open Rakuten ↗";
       actions.append(button("Copy MID", async () => {
         try {
           await navigator.clipboard.writeText(row.mid);
           byId("rakutenWorkspaceStatus").textContent = `MID ${row.mid} copied. Search for it in Rakuten → Find Advertisers.`;
         } catch { byId("rakutenWorkspaceStatus").textContent = `Search for MID ${row.mid} in Rakuten.`; }
-      }), link);
+      }));
       if (row.state !== "reviewed") actions.append(button("Mark reviewed", () => changeRakutenQueue([row.mid], "reviewed")));
       actions.append(button("Remove", () => changeRakutenQueue([row.mid], "remove")));
     } else if (rakutenCandidate(row)) {
@@ -875,10 +1059,9 @@ for (const id of ["rakutenFilter", "rakutenSearch", "rakutenMarket", "rakutenShi
   if (rakutenWorkspace) renderRakutenWorkspace();
 });
 let rakutenSwitchRequest;
-byId("rakutenSwitch").addEventListener("click", () => {
+function reviewRakutenSource(source) {
   if (!rakutenWorkspace) return;
   const {offer_source, sid, partners, feeds} = rakutenWorkspace;
-  const source = offer_source === "own" ? "shared" : "own";
   const names = {shared: "Shared BuyGet catalog", own: `Your Rakuten catalog · SID ${sid || "unavailable"}`};
   byId("previewSourceCurrent").textContent = names[offer_source] || names.shared;
   byId("previewSourceNext").textContent = names[source];
@@ -890,7 +1073,9 @@ byId("rakutenSwitch").addEventListener("click", () => {
   const dialog = byId("rakutenSourceDialog");
   dialog.returnValue = "";
   dialog.showModal();
-});
+}
+byId("rakutenSwitch").addEventListener("click", () => reviewRakutenSource("own"));
+byId("useSharedRakuten").addEventListener("click", () => reviewRakutenSource("shared"));
 byId("rakutenSourceDialog").addEventListener("close", async (event) => {
   if (event.currentTarget.returnValue !== "confirm") return;
   const {site, source} = rakutenSwitchRequest;
@@ -899,7 +1084,7 @@ byId("rakutenSourceDialog").addEventListener("close", async (event) => {
     await admin(rakutenEndpoint(site), {action: "source", source});
     if (site === rakutenSite()) await loadRakutenWorkspace();
   } catch (error) {
-    if (site === rakutenSite()) byId("rakutenWorkspaceStatus").textContent = error.message;
+    if (site === rakutenSite()) byId("rakutenActiveSource").textContent = error.message;
   }
 });
 byId("rakutenChannel").addEventListener("submit", async (event) => {
@@ -1128,7 +1313,7 @@ async function loadPortfolio() {
     (verification === "all" || Boolean(store.widget_verified) === (verification === "verified")));
   const display = byId("portfolioStores");
   const cards = document.createElement("div");
-  cards.className = "setup-route";
+  cards.className = "analytics-kpis portfolio-kpis";
   for (const [label, key] of [["Stores", null], ["Sessions", "sessions"], ["Partner clicks", "clicks"], ["Confirmed orders", "orders"]]) {
     const tile = document.createElement("div");
     const count = key ? stores.reduce((total, store) => total + store[key], 0) : stores.length;
@@ -1140,12 +1325,21 @@ async function loadPortfolio() {
   const heading = document.createElement("h3");
   heading.textContent = "Top stores by partner clicks";
   const chart = metricChart([...stores].sort((a, b) => b.clicks - a.clicks).slice(0, 10), "site_id", "clicks");
-  display.replaceChildren(cards, heading, chart, ...stores.map((store) => {
+  const ranking = document.createElement("section");
+  ranking.className = "portfolio-ranking";
+  if (stores.length) ranking.append(heading, chart);
+  const listHeading = document.createElement("h3");
+  listHeading.textContent = `Connected stores (${stores.length})`;
+  const list = document.createElement("div");
+  list.className = "portfolio-list";
+  list.append(...stores.map((store) => {
     const row = document.createElement("article");
     row.className = "portfolio-store";
     const label = document.createElement("button");
     label.type = "button";
     label.textContent = store.site_id;
+    label.className = "portfolio-store-link";
+    label.title = "Open store analytics";
     label.addEventListener("click", () => {
       byId("sites").value = store.site_id;
       select().catch(showError);
@@ -1153,7 +1347,14 @@ async function loadPortfolio() {
     });
     const state = stageFor(store);
     const value = document.createElement("p");
-    value.textContent = `${store.origin} · ${store.platform} · ${store.market || "Market unknown"} · ${state}`;
+    value.textContent = `${store.origin} · ${{custom: "Custom website", woocommerce: "WooCommerce", auto: "Automatic detection"}[store.platform] || store.platform} · ${store.market || "Market unknown"}`;
+    const badge = document.createElement("span");
+    badge.className = "store-mode";
+    badge.dataset.state = {Live: "live", Paused: "paused"}[state] || "preview";
+    badge.textContent = {Live: "Published", Preview: "Test mode"}[state] || state;
+    const title = document.createElement("div");
+    title.className = "portfolio-store-title";
+    title.append(label, badge);
     const health = document.createElement("small");
     health.textContent = `${store.offer_source === "own" ? "Own Rakuten links" : "Shared links"} · ${store.views} views · ${store.clicks} clicks · ${store.orders} orders · ${store.widget_verified ? "Installation verified" : "Installation not verified"}`;
     const edit = operatorButton("Store settings", async () => {
@@ -1169,9 +1370,14 @@ async function loadPortfolio() {
       await loadPortfolio();
       if (byId("operatorAudit").open) await loadOperatorAudit();
     });
-    row.append(label, value, health, edit, pause);
+    const actions = document.createElement("div");
+    actions.className = "portfolio-store-actions";
+    actions.append(edit, pause);
+    row.append(title, value, health, actions);
     return row;
   }));
+  if (!stores.length) list.textContent = "No stores match these filters.";
+  display.replaceChildren(cards, ranking, listHeading, list);
 }
 
 async function loadMerchantCatalogs(site) {
@@ -1704,7 +1910,10 @@ form.addEventListener("submit", async (event) => {
     body.enabled = field("enabled").checked;
     body.analytics_enabled = field("analytics_enabled").checked;
     body.scenarios_enabled = field("scenarios_enabled").checked;
-    if (occasionLibrary) body.selected_scenarios = [...(selectedOccasions || occasionLibrary.defaults)];
+    if (occasionLibrary) {
+      const selected = selectedOccasions || new Set(occasionLibrary.defaults);
+      body.selected_scenarios = occasionLibrary.options.filter((row) => row.enabled !== false && selected.has(row.id)).map((row) => row.id);
+    }
     body.preview = field("preview").checked;
     if (profile?.role === "merchant") {
       body.merchant_paused = field("merchant_paused").checked;
@@ -1724,4 +1933,83 @@ form.addEventListener("submit", async (event) => {
     event.submitter.disabled = false;
   }
 });
-load().catch(() => {});
+const modeDialog = byId("storeModeDialog");
+const deleteDialog = byId("deleteStoreDialog");
+const selectedStore = () => sites.find((site) => site.site_id === byId("sites").value);
+byId("storeMode").addEventListener("click", () => {
+  const store = selectedStore();
+  if (!store) return;
+  byId("storeModeChoice").value = store.preview ? "test" : "published";
+  byId("storeModeStatus").textContent = "";
+  modeDialog.showModal();
+});
+byId("cancelStoreMode").addEventListener("click", () => modeDialog.close());
+byId("storeModeForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const store = selectedStore();
+  if (!store) return;
+  event.submitter.disabled = true;
+  try {
+    await admin(`store-mode?site=${encodeURIComponent(store.site_id)}`, {preview: byId("storeModeChoice").value === "test"});
+    sites = await admin("sites");
+    await select();
+    modeDialog.close();
+  } catch (error) {
+    byId("storeModeStatus").textContent = error.message;
+  } finally {
+    event.submitter.disabled = false;
+  }
+});
+byId("deleteStore").addEventListener("click", () => {
+  const store = selectedStore();
+  if (!store) return;
+  byId("deleteStoreLabel").textContent = `Type ${store.site_id} to confirm deletion.`;
+  byId("deleteStoreInput").value = "";
+  byId("deleteStoreStatus").textContent = "";
+  deleteDialog.showModal();
+});
+byId("cancelDeleteStore").addEventListener("click", () => deleteDialog.close());
+byId("deleteStoreForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const store = selectedStore();
+  if (!store) return;
+  const confirmation = byId("deleteStoreInput").value;
+  const status = byId("deleteStoreStatus");
+  if (confirmation !== store.site_id) {
+    status.textContent = "Enter the exact store ID shown above.";
+    return;
+  }
+  event.submitter.disabled = true;
+  try {
+    await admin(`delete-store?site=${encodeURIComponent(store.site_id)}`, {confirmation});
+    deleteDialog.close();
+    await load();
+    byId("signInStatus").textContent = "Store deleted.";
+  } catch (error) {
+    status.textContent = error.message;
+    if (!deleteDialog.open) byId("signInStatus").textContent = error.message;
+  } finally {
+    event.submitter.disabled = false;
+  }
+});
+
+const consoleHeader = document.querySelector("body > header");
+const updateHeaderShadow = () => consoleHeader.classList.toggle("is-scrolled", window.scrollY > 2);
+window.addEventListener("scroll", updateHeaderShadow, {passive: true});
+updateHeaderShadow();
+
+const landingSlides = [...document.querySelectorAll("[data-landing-slide]")];
+const landingDots = [...document.querySelectorAll("[data-landing-index]")];
+let landingIndex = 0;
+function showLandingSlide(index) {
+  landingIndex = (index + landingSlides.length) % landingSlides.length;
+  landingSlides.forEach((slide, position) => { slide.hidden = position !== landingIndex; });
+  landingDots.forEach((dot, position) => {
+    if (position === landingIndex) dot.setAttribute("aria-current", "true");
+    else dot.removeAttribute("aria-current");
+  });
+}
+byId("landingPrevious").addEventListener("click", () => showLandingSlide(landingIndex - 1));
+byId("landingNext").addEventListener("click", () => showLandingSlide(landingIndex + 1));
+for (const dot of landingDots) dot.addEventListener("click", () => showLandingSlide(Number(dot.dataset.landingIndex)));
+if (!document.body.classList.contains("public-landing") || byId("adminToken").value) load().catch(() => {});

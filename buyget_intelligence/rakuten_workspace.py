@@ -14,7 +14,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 
 def init_workspace(db):
@@ -35,6 +35,10 @@ def active_partners(token):
         try:
             with build_opener(NoRedirect).open(request, timeout=8) as response:
                 payload = json.load(response)
+        except HTTPError as error:
+            if error.code in (401, 403):
+                raise ValueError("Rakuten rejected this token. Generate a fresh API access token with access to the intended channel.") from None
+            raise ValueError("Rakuten could not complete the partnership sync. Try again later.") from None
         except (URLError, TimeoutError, ValueError):
             raise ValueError("Unable to read Rakuten partnerships. Check the selected channel token.") from None
         rows = payload.get("partnerships")
@@ -76,7 +80,8 @@ def directory(path):
         return {
             row["advertiser_id"]: {"name": row["name"], "feed_offered": row.get("product_feed", "").lower() == "true",
                                    "market": markets.get(row.get("network"), "Unknown"),
-                                   "ships_to": row.get("ships_to") or "Unknown", "website": advertiser_website(row.get("url"))}
+                                   "ships_to": row.get("ships_to") or "Unknown", "website": advertiser_website(row.get("url")),
+                                   "rakuten_site_id": row.get("rakuten_site_id", "")}
             for row in csv.DictReader(source) if re.fullmatch(r"[0-9]{1,20}", row.get("advertiser_id", ""))
         }
 
