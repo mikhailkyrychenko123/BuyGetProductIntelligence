@@ -641,7 +641,7 @@
     if (!items.length && !result.scenarios?.length) return;
     ensureWidgetStyles();
     const panel = element("section");
-    panel.className = "buyget-widget";
+    panel.className = "buyget-widget buyget-storefront";
     const heading = element("div");
     heading.className = "buyget-widget-heading";
     heading.append(element("h2", result.bundle?.title || "Complete your set"), element("p", result.preview
@@ -652,7 +652,8 @@
     actions.className = "buyget-widget-actions";
     panel.append(actions);
     if (result.scenarios?.length) {
-      const label = element("label");
+      const occasion = element("div");
+      occasion.className = "buyget-occasion";
       const select = element("select");
       select.setAttribute("aria-label", "Shop by occasion");
       const placeholder = element("option", "Explore partner picks");
@@ -690,16 +691,17 @@
           select.disabled = false;
         }
       });
-      label.append(select);
-      actions.append(label);
+      occasion.append(select);
+      actions.append(occasion);
       if (result.scenario) {
         const reset = element("button", "Reset occasion");
+        reset.className = "buyget-occasion-reset";
         reset.type = "button";
         reset.addEventListener("click", () => {
           select.value = "";
           select.dispatchEvent(new Event("change"));
         });
-        panel.append(reset);
+        occasion.append(reset);
       }
     }
     const openCollection = element("button", "View saved items");

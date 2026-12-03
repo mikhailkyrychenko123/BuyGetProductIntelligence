@@ -35,10 +35,11 @@
 .buyget-widget .buyget-widget-heading { padding: clamp(1rem, 3vw, 1.55rem); border-radius: 1rem; background: #193b2e; color: #f7faf2; }
 .buyget-widget .buyget-widget-heading h2 { font-size: clamp(1.1rem, 2.8cqi, 1.4rem); letter-spacing: -.02em; margin-bottom: .25rem; }
 .buyget-widget .buyget-widget-heading p { color: #d1e0d5; margin: 0; }
-.buyget-widget .buyget-widget-actions > label { flex: 0 1 18rem; min-width: 0; margin: 0; }
-.buyget-widget .buyget-widget-actions > label select { width: 100%; }
+.buyget-widget .buyget-occasion { display: grid; justify-items: start; gap: .15rem; flex: 0 1 18rem; min-width: 0; }
+.buyget-widget .buyget-occasion select { width: 100%; }
 .buyget-widget .buyget-widget-actions button { font-size: .84rem; padding: .32rem .55rem; }
-.buyget-widget .buyget-widget-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.buyget-widget .buyget-widget-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .55rem; }
+.buyget-widget .buyget-occasion .buyget-occasion-reset { padding: .1rem 0; border: 0; background: transparent; color: #315f49; font-size: .72rem; text-decoration: underline; }
 .buyget-widget .buyget-widget-actions:not(:has(> :not([hidden]))) { display: none; }
 .buyget-widget .buyget-open-collection { background: #dfebdc; font-weight: 650; }
 .buyget-widget .buyget-offer { gap: .33rem; padding: .55rem; border-radius: .65rem; }
@@ -55,8 +56,8 @@
 .buyget-widget .buyget-offer-links { display: flex; align-items: baseline; gap: .25rem; width: 100%; }
 .buyget-widget .buyget-retailer-link { margin-inline-start: auto; font-size: .75rem; padding-block: .15rem; color: #315f49; text-decoration: underline; white-space: nowrap; }
 .buyget-widget .buyget-retailer-link:hover { color: #193b2c; }
-.buyget-carousel-paged { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .3rem; }
-.buyget-widget .buyget-carousel-arrow { display: grid; place-items: center; inline-size: 1.75rem; block-size: 1.75rem; padding: 0; border-radius: 50%; font-size: 1.25rem; line-height: 1; }
+.buyget-carousel-paged { position: relative; display: grid; grid-template-columns: var(--buyget-arrow-size) minmax(0, 1fr) var(--buyget-arrow-size); align-items: center; gap: var(--buyget-arrow-gap); }
+.buyget-widget .buyget-carousel-arrow { display: grid; place-items: center; inline-size: var(--buyget-arrow-size); block-size: var(--buyget-arrow-size); padding: 0; border-radius: 50%; font-size: 1.25rem; line-height: 1; }
 .buyget-widget .buyget-carousel-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .buyget-widget ul.buyget-comparison { grid-template-columns: 1fr; }
 .buyget-widget .buyget-comparison .buyget-offer { display: grid; grid-template-columns: minmax(3rem, 5rem) minmax(0, 1fr); align-items: center; }
@@ -79,9 +80,11 @@
 .buyget-widget .buyget-terms-dialog .buyget-terms-close { position: absolute; inset: .85rem .85rem auto auto;
   width: auto; min-height: 2rem; padding: .25rem .65rem; }
 .buyget-widget { background: #f0f5ef; color: #1c382a; border-color: #dbe6db; }
+.buyget-widget.buyget-storefront { --buyget-arrow-size: 1.75rem; --buyget-arrow-gap: .3rem; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.buyget-storefront:has(> .buyget-carousel-paged) > :is(.buyget-widget-heading, .buyget-widget-actions) { margin-inline: calc(var(--buyget-arrow-size) + var(--buyget-arrow-gap)); }
 .buyget-widget .buyget-widget-heading { background: transparent; color: #302417; padding: 0; }
 .buyget-widget .buyget-widget-heading p { color: #4e6157; font-size: .84rem; line-height: 1.4; }
-.buyget-widget .buyget-widget-actions > label select { background: #fbfdf9; border-color: #c2d3c5; font-size: .88rem; }
+.buyget-widget .buyget-occasion select { background: #fbfdf9; border-color: #c2d3c5; font-size: .88rem; }
 .buyget-widget ul.buyget-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 .buyget-saved-tab { position: fixed; inset: 45% 0 auto auto; z-index: 1000; padding: .65rem .75rem;
