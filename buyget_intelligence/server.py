@@ -725,9 +725,8 @@ class Handler(BaseHTTPRequestHandler):
                 content = file.read_bytes()
                 if path.path in ("/", "/sage-light.html", "/graphite-light.html"):
                     body_class = b"console public-landing"
-                    if path.path != "/":
-                        body_class += b" story-light"
-                    if path.path == "/graphite-light.html":
+                    body_class += b" story-light"
+                    if path.path in ("/", "/graphite-light.html"):
                         body_class += b" story-graphite-light"
                     content = content.replace(b'<body class="console">', b'<body class="' + body_class + b'">', 1)
                 return self.respond(200, content, types[file.suffix])
