@@ -703,7 +703,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/landing-story.css", "/landing-story.js",
                 "/story-analytics-1.png", "/story-analytics-2.png", "/story-analytics-3.png",
                 "/story-occasions-1.png", "/story-occasions-2.png", "/story-occasions-3.png", "/story-footer.png", "/story-demo-artwork.png", "/story-studio-reference.png",
-                "/story-baguette.png", "/sticky-baguette.png", "/mob-logo.png",
+                "/story-baguette.png", "/sticky-baguette.png", "/sticky-buyget-logo.png", "/mob-logo.png",
             ):
                 file = ROOT / "static" / path.path[1:]
                 mime = {".png": "image/png", ".css": "text/css", ".js": "text/javascript"}
