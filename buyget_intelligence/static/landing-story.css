@@ -360,3 +360,20 @@ body:not(.public-landing) #storyStart{display:none}
 .story-light .story-studio-bottom{display:none}
 .story-light .story-studio-signature{margin-top:1.25rem}
 @media(max-width:620px){.public-landing:not(.workspace-open)>header.story-past-hero .brand-name{font-size:1.15rem}.story-light .story-section-icons>span{width:2.65rem;height:2.65rem}.story-light .story-section-icons svg{width:1.3rem;height:1.3rem}}
+.operator-banner-art{display:none}
+.console .console-hero.operator-banner:has(#signOut:not([hidden])){
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  background:linear-gradient(110deg,#14293e 22%,#18384f 65%,#23546a);
+}
+.console .operator-banner:has(#signOut:not([hidden])) .operator-banner-art{
+  position:absolute;
+  inset:0 0 0 auto;
+  z-index:-1;
+  display:block;
+  width:min(66%,35rem);
+  height:100%;
+  pointer-events:none;
+  mask-image:linear-gradient(to right,transparent,#000 38%);
+}

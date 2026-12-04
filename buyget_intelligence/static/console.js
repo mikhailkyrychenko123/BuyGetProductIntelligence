@@ -388,6 +388,7 @@ async function load(id) {
   byId("operatorView").hidden = merchant;
   byId("partnersView").hidden = merchant;
   byId("workspaceTitle").textContent = merchant ? "Store workspace" : "Operator workspace";
+  byId("workspaceTitle").closest(".console-hero").classList.toggle("operator-banner", !merchant);
   byId("workspaceDescription").textContent = merchant
     ? "Manage your storefront connection, product rules, and shopper activity."
     : "Manage storefronts, partner catalogs, and affiliate offer availability.";
