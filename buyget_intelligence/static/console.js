@@ -1631,7 +1631,8 @@ document.addEventListener("submit", async (event) => {
     status.textContent = "Workspace created. If it does not open, use Open console to retry.";
     await load(result.site_id);
     showView("installation");
-    byId("copyRegistrationKey").focus();
+    window.scrollTo(0, 0);
+    byId("copyRegistrationKey").focus({preventScroll: true});
   } catch (error) { status.textContent = error.message; }
   finally { button.disabled = false; }
 });

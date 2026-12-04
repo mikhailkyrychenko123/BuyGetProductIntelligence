@@ -39,6 +39,7 @@ body:not(.public-landing) #storyStart{display:none}
 .public-landing #layout-demo{--story-art:url(story-demo.png);margin:0;max-width:none;background:#f7f7f5;padding:clamp(2rem,5vw,6rem) 1rem;min-height:90svh;align-content:center}
 .public-landing #layout-demo .landing-layout-demo{max-width:960px;margin-inline:auto}
 .story-footer{display:flex;justify-content:space-between;padding:1rem 5vw;background:#eeeae0}
+.console.workspace-open .story-footer{display:none}
 @media(max-width:800px){
   .public-landing:not(.workspace-open) #landingMenuToggle{background:#22183280;color:white;border-color:#ffffff7a}
   .public-landing:not(.workspace-open) #landingNav{background:#292039f5;border-color:#ffffff40}
@@ -111,7 +112,7 @@ body:not(.public-landing) #storyStart{display:none}
 .public-landing:not(.workspace-open)>header.story-past-hero{justify-content:space-between}
 .public-landing:not(.workspace-open)>header.story-past-hero{padding-top:9px;padding-bottom:9px;isolation:isolate}
 .public-landing:not(.workspace-open)>header.story-past-hero::before,
-.console:not(.public-landing)>header::before{
+.console:is(:not(.public-landing),.workspace-open)>header::before{
   content:"";
   position:absolute;
   inset:0;
@@ -210,7 +211,7 @@ body:not(.public-landing) #storyStart{display:none}
     border-color:#ac7849;
   }
 }
-.console:not(.public-landing)>header{
+.console:is(:not(.public-landing),.workspace-open)>header{
   position:sticky;
   top:.4rem;
   z-index:20;
@@ -222,17 +223,17 @@ body:not(.public-landing) #storyStart{display:none}
   border:1px solid #9dab91;
   border-radius:1rem;
 }
-.console:not(.public-landing)>header::before{border-radius:inherit}
-.console:not(.public-landing)>header :is(.brand,.workspace-links){position:relative;z-index:1}
-.console:not(.public-landing)>header .brand{display:flex;align-items:center;gap:.55rem}
-.console:not(.public-landing)>header .brand>img:not(.story-baguette){display:none}
-.console:not(.public-landing)>header .brand>img.story-baguette{
+.console:is(:not(.public-landing),.workspace-open)>header::before{border-radius:inherit}
+.console:is(:not(.public-landing),.workspace-open)>header :is(.brand,.workspace-links){position:relative;z-index:1}
+.console:is(:not(.public-landing),.workspace-open)>header .brand{display:flex;align-items:center;gap:.55rem}
+.console:is(:not(.public-landing),.workspace-open)>header .brand>img:not(.story-baguette){display:none}
+.console:is(:not(.public-landing),.workspace-open)>header .brand>img.story-baguette{
   display:block;
   width:clamp(2.8rem,5vw,3.85rem);
   height:auto;
   clip-path:inset(7% round 14%);
 }
-.console:not(.public-landing)>header .brand-name{
+.console:is(:not(.public-landing),.workspace-open)>header .brand-name{
   width:min-content;
   padding:0;
   border:0;
@@ -240,8 +241,8 @@ body:not(.public-landing) #storyStart{display:none}
   white-space:normal;
   font:850 clamp(1rem,2vw,1.8rem)/1.02 system-ui,sans-serif;
 }
-.console:not(.public-landing)>header .workspace-links{justify-content:flex-end;gap:.35rem .9rem}
-.console:not(.public-landing)>header .workspace-links a{color:inherit;font-weight:700}
+.console:is(:not(.public-landing),.workspace-open)>header .workspace-links{justify-content:flex-end;gap:.35rem .9rem}
+.console:is(:not(.public-landing),.workspace-open)>header .workspace-links a{color:inherit;font-weight:700}
 .story-light.public-landing:not(.workspace-open)>header.story-past-hero #landingNav .landing-signin{
   background:#f7f8ef;color:#27372e;border-color:#9dab98;
 }
