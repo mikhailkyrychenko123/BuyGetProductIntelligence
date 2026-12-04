@@ -6,9 +6,11 @@
   <title>BuyGet Intelligence</title>
   <link rel="stylesheet" href="app.css">
   <script src="console.js" defer></script>
+  <link rel="stylesheet" href="landing-story.css?v=20261204-11">
+  <script src="landing-story.js?v=20261204-5" defer></script>
 </head>
 <body class="console">
-  <header><strong class="brand"><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="100" height="100" alt=""><span class="brand-name">BuyGet Intelligence</span></strong>
+  <header><strong class="brand"><img class="story-baguette" src="sticky-baguette.png" alt=""><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="100" height="100" alt=""><span class="brand-name">BuyGet Intelligence</span></strong>
     <button type="button" id="landingMenuToggle" aria-controls="landingNav" aria-expanded="false" aria-label="Menu">
       <span aria-hidden="true"></span>
     </button>
@@ -27,6 +29,30 @@
   </header>
   <main>
     <div id="buygetLoading" class="buyget-loading" role="status" hidden><span class="buyget-loading-mark" aria-hidden="true"></span><span id="buygetLoadingText">Loading workspace…</span></div>
+    <section id="storyStart" class="landing-only story-start" aria-labelledby="storyTitle">
+      <div class="story-frame">
+        <div class="story-visual" aria-hidden="true"><span class="story-slide"></span></div>
+        <div class="story-intro">
+          <div class="story-marks">
+            <img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" alt="BuyGet">
+            <span>BuyGet<br>Intelligence</span>
+            <a href="https://rakutenadvertising.com/"><img class="story-rakuten-logo" src="https://upload.wikimedia.org/wikipedia/commons/4/4c/Rakuten_Global_Brand_Logo.svg" alt="Rakuten"></a>
+          </div>
+          <div class="story-message">
+            <h1 id="storyTitle">See what sells together.</h1>
+            <p id="storySubtitle">Connect your store. Discover what shoppers pair with your products.</p>
+          </div>
+          <a class="story-mobile-rakuten" href="https://rakutenadvertising.com/"><img class="story-rakuten-logo" src="https://upload.wikimedia.org/wikipedia/commons/4/4c/Rakuten_Global_Brand_Logo.svg" alt="Rakuten"></a>
+          <div class="story-connect">
+            <div id="storyRegistration"></div>
+            <div class="story-actions">
+              <a href="admin">Sign in</a>
+              <a href="#layout-demo">View demo</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
     <section id="landingHero" class="landing-only landing-hero">
       <div>
         <h1>Your products.<br>Better together.</h1>
@@ -112,6 +138,16 @@
         </article>
       </div>
     </section>
+    <section id="storyStores" class="landing-only story-scene">
+      <div class="story-copy"><div class="story-section-heading"><small class="story-section-index">07 · NETWORK</small><h2>Find stores that fit.</h2></div>
+      <p>Connect with merchants whose products complement yours. Share what works and build offers that make sense together.</p>
+      <a href="#layout-demo" class="landing-cta">Explore the storefront demo</a><div class="story-card-bottom"><div class="story-section-icons" aria-hidden="true"><span><svg viewBox="0 0 48 48"><circle cx="12" cy="24" r="5"/><circle cx="36" cy="12" r="5"/><circle cx="36" cy="36" r="5"/><path d="m17 22 14-8M17 26l14 8M30 24h7"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M8 39h32M12 34V18h11v16M26 34V9h10v25M15 23h5M29 15h4M29 21h4"/><path d="m9 14 8-6 8 5 13-8M34 5h4v4"/></svg></span></div><figure class="story-research-quote"><blockquote>“Successful relationship marketing requires relationship commitment and trust”</blockquote><figcaption><a href="https://doi.org/10.1177/002224299405800302">Morgan &amp; Hunt, 1994 ↗</a></figcaption></figure></div></div>
+    </section>
+    <section id="storyCommission" class="landing-only story-scene story-hold"><div class="story-hold-frame">
+      <div class="story-copy"><div class="story-section-heading"><small class="story-section-index">08 · COMMISSION</small><h2>Earn from the products that go with yours.</h2></div>
+      <p>Show relevant Rakuten partner offers on your product pages and earn a commission on qualifying purchases.</p>
+      <a href="#storyStart" class="landing-cta" data-scroll-registration>Connect your store</a><div class="story-card-bottom"><div class="story-section-icons" aria-hidden="true"><span><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><path d="M17 31 31 17M18 18h.1M30 30h.1"/><circle cx="18" cy="18" r="2"/><circle cx="30" cy="30" r="2"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M7 39h34M10 34l9-10 7 5 13-17"/><path d="M31 12h8v8M11 15h8"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M10 14h28M14 14l3 26h14l3-26M19 14V9h10v5M20 21v12M28 21v12"/><path d="m24 17 1.5 3.5L29 22l-3.5 1.5L24 27l-1.5-3.5L19 22l3.5-1.5L24 17Z"/></svg></span></div><figure class="story-research-quote"><blockquote>“Bundling very large numbers of unrelated information goods can be surprisingly profitable”</blockquote><figcaption><a href="https://doi.org/10.1287/mnsc.45.12.1613">Bakos &amp; Brynjolfsson, 1999 ↗</a></figcaption></figure></div></div></div>
+    </section>
     <section id="layout-demo" class="landing-only landing-section">
       <h2>Try the storefront layouts</h2>
       <div class="landing-layout-demo" id="landingLayoutDemo" data-layout="carousel">
@@ -119,7 +155,6 @@
           <button type="button" data-layout-demo="carousel" aria-pressed="true">Carousel</button>
           <button type="button" data-layout-demo="comparison" aria-pressed="false">Compact comparison</button>
           <button type="button" data-layout-demo="bundle" aria-pressed="false">Complete the set</button>
-          <button type="button" data-layout-demo="strip" aria-pressed="false">Style it with</button>
         </div>
         <div class="layout-product-page">
           <div class="layout-product-photo" role="img" aria-label="Black Hoodie with a multicolor print"></div>
@@ -129,8 +164,23 @@
             <div id="landingOfferMount" data-buyget-product-id="demo-gift" data-buyget-product-title="Hoodies Landing-demo" aria-label="BuyGet partner offers"></div>
             <p class="layout-product-colors"><strong>Color Landing-demo</strong> <span aria-label="Black, cream, clay and olive">⚫ ⚪ 🟤 🟢</span></p>
             <a class="layout-live-demo" href="https://demo.basturma.kiev.ua/product/hoodies-landing-demo/">Open live product demo ↗</a>
+            <div class="integration-marks" aria-label="Integrations: WooCommerce, Shopify, and custom stores">
+              <span class="integration-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 10h28l-2.4 19H11L6 10Z"/><path d="M10 10 7 5H4M13 15h8M13 20h10M13 25h7"/></svg><strong>WooCommerce</strong></span>
+              <span class="integration-mark integration-shopify"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M10 13h20l2 22H8l2-22ZM15 13a5 5 0 0 1 10 0"/><text x="16" y="29">S</text></svg><strong>Shopify</strong></span>
+              <span class="integration-mark"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="m14 11-9 9 9 9M26 11l9 9-9 9M23 7l-6 26"/></svg><strong>Custom</strong></span>
+            </div>
           </div>
         </div>
+      </div>
+    </section>
+    <section id="storyAnalytics" class="landing-only story-scene story-hold">
+      <div class="story-hold-frame"><div class="story-scene-art" aria-hidden="true"><span></span></div>
+        <div class="story-copy"><div class="story-section-heading"><small class="story-section-index">09 · ANALYTICS</small><h2>Build bundles with evidence.</h2></div><p>See which partner picks shoppers explore and save. Compare different product pairings to decide what to feature next.</p><a href="#storyOccasions" class="landing-cta">Explore shopping occasions</a><div class="story-card-bottom"><div class="story-section-icons" aria-hidden="true"><span><svg viewBox="0 0 48 48"><path d="M8 39h33M12 34V23h7v11M23 34V15h7v19M34 34V9h7v25"/><path d="m11 17 11-7 8 4 10-8M35 6h5v5"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M8 11h32v26H8zM8 18h32M16 7v8M32 7v8M14 25h7M27 25h7M14 31h5"/><path d="m27 31 2 2 5-5"/></svg></span></div><figure class="story-research-quote"><blockquote>“The web provides an unprecedented opportunity to evaluate ideas quickly using controlled experiments”</blockquote><figcaption><a href="https://doi.org/10.1007/s10618-008-0114-1">Kohavi et al., 2009 ↗</a></figcaption></figure></div></div>
+      </div>
+    </section>
+    <section id="storyOccasions" class="landing-only story-scene story-hold">
+      <div class="story-hold-frame"><div class="story-scene-art" aria-hidden="true"><span></span></div>
+        <div class="story-copy"><div class="story-section-heading"><small class="story-section-index">10 · OCCASIONS</small><h2>Give shoppers a reason to explore.</h2></div><p>Let shoppers pick an occasion and see relevant products from your partner catalog.</p><a href="#layout-demo" class="landing-cta">Try the occasion picker</a><div class="story-card-bottom"><div class="story-section-icons" aria-hidden="true"><span><svg viewBox="0 0 48 48"><circle cx="23" cy="24" r="15"/><circle cx="23" cy="24" r="8"/><path d="M23 3v7M23 38v7M2 24h7M37 24h8M34 11l-5 5M12 32l-5 5M34 37l-5-5M12 16l-5-5"/></svg></span><span><svg viewBox="0 0 48 48"><rect x="8" y="11" width="32" height="29" rx="3"/><path d="M15 7v8M33 7v8M8 19h32M24 24l1.8 3.7 4.2.6-3 2.9.7 4.2-3.7-2-3.7 2 .7-4.2-3-2.9 4.2-.6L24 24Z"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M8 20h32v21H8zM5 13h38v8H5zM24 13v28M24 13H14a5 5 0 1 1 5-5c0 5 5 5 5 5ZM24 13h10a5 5 0 1 0-5-5c0 5-5 5-5 5Z"/></svg></span></div><figure class="story-research-quote"><blockquote>“Choice set complexity, decision task difficulty, preference uncertainty, and decision goal”</blockquote><figcaption><a href="https://doi.org/10.1016/j.jcps.2014.08.002">Chernev et al., 2015 ↗</a></figcaption></figure></div></div>
       </div>
     </section>
     <section id="shopify-guide" class="landing-only landing-section" hidden>

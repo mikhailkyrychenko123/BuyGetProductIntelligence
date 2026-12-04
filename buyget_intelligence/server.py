@@ -698,6 +698,16 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 file = ROOT / "static" / path.path[1:]
                 return self.respond(200, file.read_bytes(), "image/png", cache="public, max-age=3600")
+            if self.command == "GET" and path.path in (
+                "/story-hero.png", "/story-stores.png", "/story-commission.png", "/story-demo.png",
+                "/landing-story.css", "/landing-story.js",
+                "/story-analytics-1.png", "/story-analytics-2.png", "/story-analytics-3.png",
+                "/story-occasions-1.png", "/story-occasions-2.png", "/story-occasions-3.png", "/story-footer.png", "/story-demo-artwork.png", "/story-studio-reference.png",
+                "/story-baguette.png", "/sticky-baguette.png", "/mob-logo.png",
+            ):
+                file = ROOT / "static" / path.path[1:]
+                mime = {".png": "image/png", ".css": "text/css", ".js": "text/javascript"}
+                return self.respond(200, file.read_bytes(), mime[file.suffix])
             if self.command == "GET" and path.path == "/setup-illustrations.png":
                 return self.respond(200, (ROOT / "static/setup-illustrations.png").read_bytes(), "image/png", cache="public, max-age=3600")
             if self.command == "GET" and path.path in (
@@ -708,13 +718,18 @@ class Handler(BaseHTTPRequestHandler):
             ):
                 file = ROOT / "static" / path.path[1:]
                 return self.respond(200, file.read_bytes(), "image/webp", cache="public, max-age=3600")
-            if self.command == "GET" and path.path in ("/", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css", "/widget.css"):
-                filename = {"/": "admin.html", "/admin": "admin.html", "/demo": "demo.html"}.get(path.path, path.path[1:])
+            if self.command == "GET" and path.path in ("/", "/sage-light.html", "/graphite-light.html", "/admin", "/demo", "/sdk.js", "/console.js", "/demo.js", "/app.css", "/widget.css"):
+                filename = {"/": "admin.html", "/sage-light.html": "admin.html", "/graphite-light.html": "admin.html", "/admin": "admin.html", "/demo": "demo.html"}.get(path.path, path.path[1:])
                 types = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
                 file = ROOT / "static" / filename
                 content = file.read_bytes()
-                if path.path == "/":
-                    content = content.replace(b'<body class="console">', b'<body class="console public-landing">', 1)
+                if path.path in ("/", "/sage-light.html", "/graphite-light.html"):
+                    body_class = b"console public-landing"
+                    if path.path != "/":
+                        body_class += b" story-light"
+                    if path.path == "/graphite-light.html":
+                        body_class += b" story-graphite-light"
+                    content = content.replace(b'<body class="console">', b'<body class="' + body_class + b'">', 1)
                 return self.respond(200, content, types[file.suffix])
             if self.command == "GET" and path.path == "/woocommerce-plugin.zip":
                 buffer = BytesIO()

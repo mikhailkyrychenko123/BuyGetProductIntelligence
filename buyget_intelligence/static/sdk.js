@@ -438,6 +438,29 @@
     image.referrerPolicy = "no-referrer";
     const placeholder = element("span", group.gift_card ? "Gift card" : "Partner offer");
     placeholder.className = "buyget-image-placeholder";
+    if (landingDemo) {
+      const artwork = {
+        "1800Flowers.com": "895 411 82 62",
+        "GABA Black 2x 50cl (500ml)": "1012 411 82 62",
+        "Bullnose MDF Radiator Shelf": "1128 411 81 62",
+        "324 MDF Wall Panel Moulding": "1243 411 82 62",
+      }[group.title];
+      if (artwork) {
+        const svgNS = "http://www.w3.org/2000/svg";
+        const crop = document.createElementNS(svgNS, "svg");
+        const screenshot = document.createElementNS(svgNS, "image");
+        crop.setAttribute("viewBox", artwork);
+        crop.setAttribute("overflow", "hidden");
+        crop.setAttribute("aria-hidden", "true");
+        crop.style.cssText = "display:block;width:100%;height:auto";
+        screenshot.setAttribute("href", base + "/story-demo-artwork.png");
+        screenshot.setAttribute("width", "1920");
+        screenshot.setAttribute("height", "1080");
+        crop.append(screenshot);
+        placeholder.replaceChildren(crop);
+        placeholder.style.width = "100%";
+      }
+    }
     media.append(image, placeholder);
     const price = element("strong");
     price.className = "buyget-offer-price";

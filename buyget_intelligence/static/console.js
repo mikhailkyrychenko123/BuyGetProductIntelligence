@@ -1609,11 +1609,12 @@ byId("loginForm").addEventListener("submit", (event) => {
   event.preventDefault();
   load().catch((error) => { byId("signInStatus").textContent = error.message; });
 });
-byId("registerForm").addEventListener("submit", async (event) => {
+document.addEventListener("submit", async (event) => {
+  const registration = event.target;
+  if (!registration.matches("#registerForm, #footerRegisterForm")) return;
   event.preventDefault();
-  const registration = event.currentTarget;
   const button = event.submitter;
-  const status = byId("registerStatus");
+  const status = byId(registration.id === "footerRegisterForm" ? "footerRegisterStatus" : "registerStatus");
   button.disabled = true;
   status.textContent = "Creating your workspace…";
   try {
