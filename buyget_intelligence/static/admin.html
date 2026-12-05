@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BuyGet Intelligence</title>
   <link rel="stylesheet" href="app.css">
-  <script src="console.js?v=20261204-16" defer></script>
-  <link rel="stylesheet" href="landing-story.css?v=20261204-16">
-  <script src="landing-story.js?v=20261204-5" defer></script>
+  <script src="console.js?v=20261205-1" defer></script>
+  <link rel="stylesheet" href="landing-story.css?v=20261205-2">
+  <script src="landing-story.js?v=20261205-3" defer></script>
 </head>
 <body class="console">
   <header><strong class="brand"><img class="story-baguette" src="sticky-baguette.png" alt=""><img class="story-full-logo" src="sticky-buyget-logo.png" width="256" height="256" alt=""><img src="https://app.basturma.kiev.ua/marketing/buyget-logo.png" width="100" height="100" alt=""><span class="brand-name">BuyGet Intelligence</span></strong>
@@ -197,6 +197,46 @@
     <section id="storyAnalytics" class="landing-only story-scene story-hold">
       <div class="story-hold-frame"><div class="story-scene-art" aria-hidden="true"><span></span></div>
         <div class="story-copy"><div class="story-section-heading"><small class="story-section-index">09 · ANALYTICS</small><h2>Build bundles with evidence.</h2></div><p>See which partner picks shoppers explore and save. Compare different product pairings to decide what to feature next.</p><a href="#storyOccasions" class="landing-cta">Explore shopping occasions</a><div class="story-card-bottom"><div class="story-section-icons" aria-hidden="true"><span><svg viewBox="0 0 48 48"><path d="M8 39h33M12 34V23h7v11M23 34V15h7v19M34 34V9h7v25"/><path d="m11 17 11-7 8 4 10-8M35 6h5v5"/></svg></span><span><svg viewBox="0 0 48 48"><path d="M8 11h32v26H8zM8 18h32M16 7v8M32 7v8M14 25h7M27 25h7M14 31h5"/><path d="m27 31 2 2 5-5"/></svg></span></div><figure class="story-research-quote"><blockquote>“The web provides an unprecedented opportunity to evaluate ideas quickly using controlled experiments”</blockquote><figcaption><a href="https://doi.org/10.1007/s10618-008-0114-1">Kohavi et al., 2009 ↗</a></figcaption></figure></div></div>
+      </div>
+    </section>
+    <section id="feed-flow" class="landing-only feed-flow" aria-labelledby="feedFlowTitle">
+      <div class="feed-flow-heading">
+        <small>BUYGET · FROM FEED TO STOREFRONT</small>
+        <h2 id="feedFlowTitle">A good product feed</h2>
+        <p>See how partner products become useful recommendations on your store.</p>
+      </div>
+      <div class="feed-flow-demo" data-feed-demo>
+        <div class="feed-flow-toolbar">
+          <div class="feed-flow-tabs" role="tablist" aria-label="Choose a BuyGet walkthrough">
+            <button type="button" role="tab" id="feedFlowTab" aria-controls="feedFlowFeed" aria-selected="true" data-feed-mode="feed">Product feeds</button>
+            <button type="button" role="tab" id="feedFlowShopifyTab" aria-controls="feedFlowShopify" aria-selected="false" data-feed-mode="shopify">Shopify setup</button>
+          </div>
+          <button type="button" class="feed-flow-replay" data-feed-replay><span aria-hidden="true">↻</span> Replay</button>
+        </div>
+        <div id="feedFlowFeed" class="feed-flow-panel" role="tabpanel" aria-labelledby="feedFlowTab" data-feed-panel="feed">
+          <div class="feed-flow-steps" data-feed-sequence>
+            <article class="feed-flow-step" data-feed-step="0"><div class="feed-flow-step-title"><span>01</span><strong>Connect partner catalogs</strong></div><p>Approved advertiser feeds arrive with product titles, prices, images and retailer links.</p><div class="feed-flow-visual feed-sources"><span class="feed-source-logo source-rakuten">Rakuten</span><span class="feed-source-plus">↓</span><span class="feed-source-logo source-buyget">BuyGet<br>catalog</span><i>Approved products · updated feed</i></div></article>
+            <article class="feed-flow-step" data-feed-step="1"><div class="feed-flow-step-title"><span>02</span><strong>Normalize each record</strong></div><p>Map different feed formats into consistent fields your storefront can use.</p><div class="feed-flow-visual feed-clean"><code><b>PRODUCT_NAME</b> “Knit beanie”</code><code><b>current_price</b> 24.00</code><code><b>currency</b> USD</code><code><b>image_url</b> ✓ available</code><div class="feed-clean-result"><span>STANDARD PRODUCT RECORD</span><strong>$24.00 USD</strong><small>Title · price · image · merchant · link</small></div></div></article>
+            <article class="feed-flow-step" data-feed-step="2"><div class="feed-flow-step-title"><span>03</span><strong>Search and choose products</strong></div><p>Search approved partner catalogs, then browse products available for your placement.</p><div class="feed-flow-visual feed-search-matches"><label class="feed-search-field"><span aria-hidden="true">⌕</span><input type="search" readonly aria-label="Example search in the partner catalog" value="partner offers" data-feed-search-input><i aria-hidden="true"></i></label><div class="feed-search-meta"><span>PARTNER CATALOG</span><b aria-live="polite" data-feed-result-count>4 example offers</b></div><div class="feed-product-window" aria-label="Example partner products from the live storefront demo"><div class="feed-product-track" data-feed-product-track>
+              <article class="feed-product-card"><span class="feed-product-photo" role="img" aria-label="Pink flowers gift card"><svg viewBox="895 411 82 62" aria-hidden="true"><image href="story-demo-artwork.png" width="1920" height="1080"></image></svg></span><b>1800Flowers.com</b><small>Giftcards.com · United States</small><strong>$50.00</strong></article>
+              <article class="feed-product-card"><span class="feed-product-photo" role="img" aria-label="GABA Black spirit bottle"><svg viewBox="1012 411 82 62" aria-hidden="true"><image href="story-demo-artwork.png" width="1920" height="1080"></image></svg></span><b>GABA Black 2x 50cl</b><small>Sentia Spirits UK</small><strong>59.60 GBP</strong></article>
+              <article class="feed-product-card"><span class="feed-product-photo" role="img" aria-label="White radiator shelf"><svg viewBox="1128 411 81 62" aria-hidden="true"><image href="story-demo-artwork.png" width="1920" height="1080"></image></svg></span><b>Bullnose MDF shelf</b><small>Skirting World</small><strong>14.59 GBP</strong></article>
+              <article class="feed-product-card"><span class="feed-product-photo" role="img" aria-label="Wall panel moulding in a room"><svg viewBox="1243 411 82 62" aria-hidden="true"><image href="story-demo-artwork.png" width="1920" height="1080"></image></svg></span><b>324 MDF wall panel</b><small>Walls Panels World</small><strong>9.79 GBP</strong></article>
+            </div></div><div class="feed-slider-caption"><span>Search results from approved partner feeds</span><span aria-hidden="true">● ● ● ●</span></div></div></article>
+            <article class="feed-flow-step" data-feed-step="3"><div class="feed-flow-step-title"><span>04</span><strong>Place offers on the page</strong></div><p>Publish the product widget and send shoppers to the retailer to buy.</p><div class="feed-flow-visual feed-publish"><div class="feed-publish-bar"><i></i><i></i><i></i><span>YOUR PRODUCT PAGE</span></div><div class="feed-publish-content"><strong>Complete the look</strong><div><span>Beanie</span><span>Socks</span></div><small>Partner picks · retailer checkout</small></div><footer><span>Shopify</span><span>WooCommerce</span><span>Custom site</span></footer></div></article>
+          </div>
+          <div class="feed-flow-progress" aria-hidden="true"><span></span></div>
+        </div>
+        <div id="feedFlowShopify" class="feed-flow-panel" role="tabpanel" aria-labelledby="feedFlowShopifyTab" data-feed-panel="shopify" hidden>
+          <div class="feed-flow-steps" data-feed-sequence>
+            <article class="feed-flow-step" data-feed-step="0"><div class="feed-flow-step-title"><span>01</span><strong>Register the Shopify store</strong></div><p>Enter the myshopify.com address, choose Shopify and create its workspace.</p><div class="feed-flow-visual shopify-create"><span class="shopify-bag">S</span><div><small>STOREFRONT URL</small><b>your-store.myshopify.com</b></div><i>Shopify selected ✓</i></div></article>
+            <article class="feed-flow-step" data-feed-step="1"><div class="feed-flow-step-title"><span>02</span><strong>Open the product template</strong></div><p>In Online Store → Themes → Edit theme, select Products → Default product.</p><div class="feed-flow-visual shopify-template"><div class="shopify-admin-top"><span>shopify</span><span>Online Store</span></div><div class="shopify-admin-body"><span>Home page</span><strong>Products <b>›</b> Default product</strong><span>Collections</span></div><small>Choose the template used by your products</small></div></article>
+            <article class="feed-flow-step" data-feed-step="2"><div class="feed-flow-step-title"><span>03</span><strong>Insert the BuyGet block</strong></div><p>Add Custom Liquid under Product information and paste your store’s snippet.</p><div class="feed-flow-visual shopify-liquid"><div class="liquid-sidebar"><span>Product information</span><b>＋ Add block</b><strong>Custom Liquid</strong><span>Buy buttons</span></div><div class="liquid-editor"><small>BUYGET · CUSTOM LIQUID</small><code>{% if product != blank %}</code><code>&lt;div data-buyget-product-id=</code><code>  "{{ product.id }}"&gt;&lt;/div&gt;</code><code>{% endif %}</code></div></div></article>
+            <article class="feed-flow-step" data-feed-step="3"><div class="feed-flow-step-title"><span>04</span><strong>Verify and preview</strong></div><p>Paste a real product URL in BuyGet, confirm its ID and image, then inspect the offers.</p><div class="feed-flow-visual shopify-verify"><div class="verify-product"><span class="verify-hoodie">▧</span><div><strong>Everyday hoodie</strong><small>your-store.myshopify.com/products/hoodie</small></div><b>✓</b></div><div class="verify-offers"><span>BUYGET PARTNER PICKS</span><i>Beanie · $24</i><i>Socks · $12</i></div><strong class="verify-status">Product detected · Preview ready</strong></div></article>
+          </div>
+          <div class="feed-flow-progress" aria-hidden="true"><span></span></div>
+        </div>
+        <p class="feed-flow-note">From approved partner feeds to a product page · Shopify setup uses your theme editor and store-specific BuyGet snippet.</p>
       </div>
     </section>
     <section id="storyOccasions" class="landing-only story-scene story-hold">

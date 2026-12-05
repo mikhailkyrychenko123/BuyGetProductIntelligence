@@ -397,7 +397,13 @@ async function load(id) {
     field(name).disabled = merchant;
   }
   sites = await admin("sites");
-  byId("sites").replaceChildren(...(merchant ? [] : [new Option("New store", "")]), ...sites.map((site) => new Option(site.site_id, site.site_id)));
+  const storeOptions = sites.map(({site_id, origin}) => {
+    let domain = "";
+    try { domain = new URL(origin).hostname; }
+    catch { /* Older records may not have a valid storefront URL. */ }
+    return new Option(domain ? `${domain} · ${site_id}` : site_id, site_id);
+  });
+  byId("sites").replaceChildren(...(merchant ? [] : [new Option("New store", "")]), ...storeOptions);
   byId("sites").value = id || sites[0]?.site_id || "";
   await select();
   document.body.classList.add("workspace-open");

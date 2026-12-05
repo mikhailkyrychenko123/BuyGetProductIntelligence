@@ -3,8 +3,6 @@ if (document.body.classList.contains('public-landing')) {
   const registration = document.getElementById('registration');
   document.getElementById('storyRegistration').append(registration);
   registration.querySelector('button').textContent = 'Connect your store →';
-  const field = registration.querySelector('input[name="origin"]');
-  field.placeholder = 'Store URL';
   const links = document.querySelectorAll('#landingNav a');
   links[0].href = '#storyStores';
   links[1].href = '#storyCommission';
@@ -165,5 +163,113 @@ if (document.body.classList.contains('public-landing')) {
     addEventListener('scroll', schedule, {passive:true});
     addEventListener('resize', schedule);
     draw();
+  }
+}
+
+const feedDemo = document.querySelector('[data-feed-demo]');
+if (feedDemo) {
+  const tabs = [...feedDemo.querySelectorAll('[data-feed-mode]')];
+  const panels = [...feedDemo.querySelectorAll('[data-feed-panel]')];
+  const replay = feedDemo.querySelector('[data-feed-replay]');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let activePanel = panels[0];
+  let timer = 0;
+  let typingTimer = 0;
+  let hasEntered = false;
+
+  function paint(panel, current) {
+    const steps = [...panel.querySelectorAll('[data-feed-step]')];
+    steps.forEach((step, index) => {
+      step.dataset.feedState = index < current ? 'done' : index === current ? 'active' : 'waiting';
+    });
+    panel.querySelector('.feed-flow-progress span').style.width = `${Math.min(current + 1, steps.length) / steps.length * 100}%`;
+  }
+
+  function finish(panel) {
+    const steps = [...panel.querySelectorAll('[data-feed-step]')];
+    steps.forEach((step) => { step.dataset.feedState = 'done'; });
+    panel.querySelector('.feed-flow-progress span').style.width = '100%';
+    const search = panel.querySelector('[data-feed-search-input]');
+    if (search) {
+      search.value = 'partner offers';
+      panel.querySelector('[data-feed-result-count]').textContent = '4 example offers';
+      panel.querySelector('[data-feed-product-track]').dataset.searchReady = 'true';
+    }
+    panel.querySelector('.liquid-editor')?.setAttribute('data-code-ready', 'true');
+  }
+
+  function play(panel) {
+    window.clearTimeout(timer);
+    window.clearInterval(typingTimer);
+    activePanel = panel;
+    const steps = [...panel.querySelectorAll('[data-feed-step]')];
+    if (reduceMotion) {
+      finish(panel);
+      return;
+    }
+    panel.querySelectorAll('[data-feed-step]').forEach((step) => { step.dataset.feedState = 'waiting'; });
+    const search = panel.querySelector('[data-feed-search-input]');
+    const productTrack = panel.querySelector('[data-feed-product-track]');
+    if (search) {
+      search.value = '';
+      productTrack.removeAttribute('data-search-ready');
+      panel.querySelector('[data-feed-result-count]').textContent = 'Searching partner feeds…';
+    }
+    const liquidEditor = panel.querySelector('.liquid-editor');
+    liquidEditor?.removeAttribute('data-code-ready');
+
+    let current = 0;
+    const durations = panel.dataset.feedPanel === 'shopify' ? [2400, 2900, 3000, 3500] : [2300, 2800, 5400, 3500];
+    const advance = () => {
+      if (document.hidden) {
+        timer = window.setTimeout(advance, 400);
+        return;
+      }
+      if (current >= steps.length) {
+        finish(panel);
+        return;
+      }
+      paint(panel, current);
+      if (search && current === 2) {
+        const query = 'partner offers';
+        let index = 0;
+        typingTimer = window.setInterval(() => {
+          search.value = query.slice(0, ++index);
+          if (index >= query.length) {
+            window.clearInterval(typingTimer);
+            panel.querySelector('[data-feed-result-count]').textContent = '4 example offers';
+            productTrack.dataset.searchReady = 'true';
+          }
+        }, 72);
+      }
+      if (liquidEditor && current === 2) liquidEditor.dataset.codeReady = 'true';
+      const delay = durations[current++];
+      timer = window.setTimeout(advance, delay);
+    };
+    advance();
+  }
+
+  tabs.forEach((tab) => tab.addEventListener('click', () => {
+    const mode = tab.dataset.feedMode;
+    tabs.forEach((item) => item.setAttribute('aria-selected', String(item === tab)));
+    panels.forEach((panel) => { panel.hidden = panel.dataset.feedPanel !== mode; });
+    const panel = panels.find((item) => item.dataset.feedPanel === mode);
+    if (hasEntered) play(panel);
+    else activePanel = panel;
+  }));
+
+  replay.addEventListener('click', () => play(activePanel));
+  if ('IntersectionObserver' in window && !reduceMotion) {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !hasEntered) {
+        hasEntered = true;
+        play(activePanel);
+        observer.disconnect();
+      }
+    }, { threshold: .22 });
+    observer.observe(feedDemo);
+  } else {
+    hasEntered = true;
+    finish(activePanel);
   }
 }
