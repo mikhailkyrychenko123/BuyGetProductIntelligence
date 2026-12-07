@@ -88,9 +88,9 @@ if (document.body.classList.contains('public-landing')) {
     ['See what sells together.', 'Connect your store. Discover what shoppers pair with your products.'],
     ['Find stores that fit.', 'Connect with merchants whose products complement yours.'],
     ['Earn from every good match.', 'Show relevant partner offers and earn commission on qualifying purchases.'],
-    ['Build better bundles.', 'See what shoppers save together and use those insights to shape your next offer.'],
-    ['Give shoppers a reason to explore.', 'Let shoppers choose an occasion and see relevant partner picks.'],
-    ['Try it on a real product page.', 'Switch storefront layouts and explore the live partner feed.'],
+    ['Find partner products.', 'Search approved catalogs and choose offers that complement your products.'],
+    ['Recommend by occasion.', 'Help shoppers find relevant partner offers for the occasion they have in mind.'],
+    ['See what customers value.', 'Use shopper engagement and purchase data to find which recommendations work for your store.'],
   ];
   const updateHeader = () => header.classList.toggle('story-past-hero', start.getBoundingClientRect().bottom < header.offsetHeight + 16);
   addEventListener('scroll', updateHeader, {passive:true});
@@ -98,10 +98,10 @@ if (document.body.classList.contains('public-landing')) {
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const copies = document.querySelectorAll('#storyStores .story-copy');
     const commission = document.getElementById('storyCommission');
-    const titles = [commission.querySelector('h2').textContent, 'Turn partner picks into revenue.', 'Earn more from relevant Feeds.'];
+    const titles = [commission.querySelector('h2').textContent, 'Turn partner picks into revenue.', 'Earn when shoppers find the right offer.'];
     const rotation = [
-      ['storyAnalytics', ['Build bundles with evidence.', 'See what shoppers save together.', 'Compare product pairings with A/B tests.'], 'analytics'],
-      ['storyOccasions', ['Give shoppers a reason to explore.', 'Let the occasion guide the offer.', 'Show relevant picks at the right moment.'], 'occasions'],
+      ['storyAnalytics', ['Build bundles with evidence.', 'See what shoppers save together.', 'Learn from shopper activity.'], 'analytics'],
+      ['storyOccasions', ['Give shoppers a reason to explore.', 'Let the occasion guide the offer.', 'Recommend products for the moment.'], 'occasions'],
     ];
     function sectionProgress(section, frame) {
       return clamp(-section.getBoundingClientRect().top / Math.max(1, section.offsetHeight - frame.offsetHeight));
