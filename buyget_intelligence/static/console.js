@@ -1203,13 +1203,40 @@ function renderRakutenWorkspace() {
   }
 }
 
-function appendProfileField(container, label, value) {
+function appendProfileField(container, label, value, link = false) {
   if (value === undefined || value === null || value === "") return;
   const row = document.createElement("p");
   const title = document.createElement("strong");
   title.textContent = `${label}: `;
-  row.append(title, document.createTextNode(String(value)));
+  row.append(title);
+  if (link) {
+    try {
+      const url = new URL(String(value));
+      if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
+        const anchor = document.createElement("a");
+        anchor.href = url.href;
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+        anchor.textContent = String(value);
+        row.append(anchor);
+      } else {
+        row.append(document.createTextNode(String(value)));
+      }
+    } catch {
+      row.append(document.createTextNode(String(value)));
+    }
+  } else {
+    row.append(document.createTextNode(String(value)));
+  }
   container.append(row);
+}
+
+function advertiserFlag(value) {
+  if (value === undefined || value === null || value === "") return "";
+  const normalized = String(value).trim().toLowerCase();
+  if (["true", "1", "yes", "y"].includes(normalized)) return "Yes";
+  if (["false", "0", "no", "n"].includes(normalized)) return "No";
+  return String(value);
 }
 
 async function openAdvertiserCard(row) {
@@ -1449,20 +1476,18 @@ async function loadCatalogPartnerProfile(partner) {
     panel.append(heading);
     const fields = document.createElement("div");
     fields.className = "catalog-partner-profile-fields";
-    fields.innerHTML = [
-      detail("MID", profile.merchant_id),
-      detail("Category", partner.category),
-      detail("Program website", profile.url, true),
-      detail("Ships to", profile.ships_to),
-      detail("Product feed", boolLabel(profile.product_feed)),
-      detail("Premium advertiser", boolLabel(profile.premium_advertiser)),
-      detail("Deep links", boolLabel(profile.deep_links)),
-      detail("Cross-device tracking", boolLabel(profile.cross_device_tracking)),
-      detail("ITP compliant", boolLabel(profile.itp_compliant)),
-      detail("Media optimization report", boolLabel(profile.media_opt_report)),
-      detail("DSA", boolLabel(profile.dsa)),
-      detail("DSA specifications", profile.dsa_specs),
-    ].join("");
+    appendProfileField(fields, "MID", profile.merchant_id);
+    appendProfileField(fields, "Category", partner.category);
+    appendProfileField(fields, "Program website", profile.url, true);
+    appendProfileField(fields, "Ships to", profile.ships_to);
+    appendProfileField(fields, "Product feed", advertiserFlag(profile.product_feed));
+    appendProfileField(fields, "Premium advertiser", advertiserFlag(profile.premium_advertiser));
+    appendProfileField(fields, "Deep links", advertiserFlag(profile.deep_links));
+    appendProfileField(fields, "Cross-device tracking", advertiserFlag(profile.cross_device_tracking));
+    appendProfileField(fields, "ITP compliant", advertiserFlag(profile.itp_compliant));
+    appendProfileField(fields, "Media optimization report", advertiserFlag(profile.media_opt_report));
+    appendProfileField(fields, "DSA", advertiserFlag(profile.dsa));
+    appendProfileField(fields, "DSA specifications", profile.dsa_specs);
     panel.append(fields);
     if (!profile.logo_url) {
       const note = document.createElement("p");
@@ -1477,13 +1502,11 @@ async function loadCatalogPartnerProfile(partner) {
       contacts.append(summary);
       const contactFields = document.createElement("div");
       contactFields.className = "catalog-partner-profile-fields";
-      contactFields.innerHTML = [
-        detail("Contact", profile.contact.contact_name),
-        detail("Title", profile.contact.contact_job_title),
-        detail("Email", profile.contact.contact_email),
-        detail("Phone", profile.contact.contact_phone),
-        detail("Country", profile.contact.contact_country),
-      ].join("");
+      appendProfileField(contactFields, "Contact", profile.contact.contact_name);
+      appendProfileField(contactFields, "Title", profile.contact.contact_job_title);
+      appendProfileField(contactFields, "Email", profile.contact.contact_email);
+      appendProfileField(contactFields, "Phone", profile.contact.contact_phone);
+      appendProfileField(contactFields, "Country", profile.contact.contact_country);
       contacts.append(contactFields);
       panel.append(contacts);
     }
