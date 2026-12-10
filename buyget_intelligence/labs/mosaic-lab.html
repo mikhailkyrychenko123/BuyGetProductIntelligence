@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BuyGet · Product mosaic lab</title>
+  <style>
+    :root{color-scheme:light;--paper:#fff9ec;--card:#fffdf8;--ink:#24332c;--muted:#66746b;--green:#285d46;--gold:#ffcb55;--line:#cdd9cc}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{max-width:1120px;margin:0 auto;padding:32px 20px 54px}.mast{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:22px}.brand{font-size:14px;font-weight:800;letter-spacing:.02em;color:var(--green)}.brand small{display:block;font-size:12px;color:var(--muted);font-weight:500;letter-spacing:0}
+    h1{font-size:clamp(28px,4vw,42px);line-height:1.08;margin:0 0 12px;letter-spacing:-.04em}p{margin:0;color:var(--muted)}.intro{max-width:720px;margin-bottom:24px}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 4px 0 #d8cfbb;margin-top:16px}.controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}.field label{display:flex;justify-content:space-between;font-size:13px;font-weight:700;margin-bottom:7px}.field input,.field select{width:100%;min-height:42px;border:1px solid #a9b9aa;border-radius:9px;background:white;padding:8px 10px;color:var(--ink);font:inherit}.field input[type=range]{padding:0;accent-color:var(--green)}.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}.btn{border:1px solid var(--green);border-radius:999px;background:var(--green);color:white;font:700 14px system-ui;padding:11px 18px;cursor:pointer}.btn.secondary{background:white;color:var(--green)}.btn:disabled{opacity:.45;cursor:wait}.status{font-size:13px;color:var(--muted);min-height:1.5em}.progress{height:6px;background:#edf0e8;border-radius:99px;overflow:hidden;margin-top:9px}.progress i{display:block;height:100%;width:0;background:#61a57d;transition:width .2s}.gallery{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(220px,.8fr);gap:16px;align-items:start}.result{margin:0}.mosaic-frame{position:relative}.result canvas{display:block;width:100%;height:auto;border-radius:12px;background:#efe7d5;image-rendering:auto;cursor:crosshair;touch-action:manipulation}.product-popover{position:absolute;z-index:3;width:min(246px,calc(100vw - 54px));padding:9px;background:#fff;border:1px solid #cdd9cc;border-radius:12px;box-shadow:0 8px 24px #23332935;color:#194a3c;font:12px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif}.product-popover[hidden]{display:none}.product-popover img{display:block;width:100%;height:116px;object-fit:contain;background:#fff;border:1px solid #edf1eb;border-radius:8px}.popover-title{display:block;margin-top:7px;font-size:12px;line-height:1.25;font-weight:700;color:#194a3c;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}.popover-merchant{margin-top:4px;color:#6b7a72;font-size:11px}.popover-price{margin-top:4px;color:#22332d;font-size:12px}.popover-palette{margin-top:5px;color:#6b7a72;font-size:10px}.popover-link{display:flex;justify-content:flex-end;margin-top:7px;color:#176450;font-size:11px;text-decoration:underline}.popover-close{position:absolute;right:13px;top:13px;width:25px;height:25px;border:1px solid #cdd9cc;border-radius:50%;background:#fff;color:#194a3c;font-size:16px;line-height:1;cursor:pointer}.target-box{display:flex;gap:14px;align-items:center}.target-box img{width:96px;height:96px;object-fit:cover;border:1px solid var(--line);border-radius:12px;background:#eee}.target-description{font-size:13px}.target-description strong{display:block;color:var(--ink);margin-bottom:4px}.foot{font-size:12px;margin-top:13px}.tiny{font-size:12px;color:var(--muted)}
+    @media(max-width:740px){main{padding:20px 14px}.controls{grid-template-columns:1fr 1fr}.gallery{grid-template-columns:1fr}.target-box{align-items:flex-start}.panel{padding:15px}.mast{align-items:flex-start}}
+  </style>
+</head>
+<body>
+<main>
+  <header class="mast"><div class="brand">BuyGet Intelligence<small>Photomosaic prototype · local feed images</small></div><span class="tiny">Experimental page</span></header>
+  <section class="intro">
+    <h1>A portrait made from products</h1>
+    <p>Each square is a product photo. BuyGet has already analyzed unique feed images and saved their color palettes; the page reuses those palettes to match product tiles to a portrait. Product photos remain at their feed URLs and are loaded only for the mosaic.</p>
+  </section>
+
+  <section class="panel" aria-label="Mosaic settings">
+    <div class="controls">
+      <div class="field"><label for="targetFile">Portrait image <span>optional</span></label><input id="targetFile" type="file" accept="image/*"></div>
+      <div class="field"><label for="imageSet">Product image set</label><select id="imageSet"><option value="all">Sample across all feeds</option><option value="cached">Cached feed sample</option></select></div>
+      <div class="field"><label for="gridSize">Tile grid <output id="gridLabel">52 × 52</output></label><input id="gridSize" type="range" min="32" max="72" value="52"></div>
+      <div class="field"><label for="tileSize">Pixels per tile <output id="tileLabel">18 px</output></label><input id="tileSize" type="range" min="10" max="30" value="18"></div>
+    </div>
+    <div class="actions"><button class="btn" id="make">Build mosaic</button><button class="btn secondary" id="download" disabled>Download PNG</button><span class="status" id="status">Loading product images…</span></div>
+    <p class="tiny" id="paletteSummary">Loading saved feed palette totals…</p>
+    <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+  </section>
+
+  <section class="panel gallery">
+    <figure class="result"><div class="mosaic-frame" id="mosaicFrame"><canvas id="mosaic" width="936" height="936" tabindex="0" aria-label="Product photo mosaic. Hover over or click a tile to see product details."></canvas><aside class="product-popover" id="productPopover" role="dialog" aria-label="Product details" hidden><button class="popover-close" id="popoverClose" type="button" aria-label="Close product details">×</button><img id="popoverImage" alt=""><a class="popover-title" id="popoverTitle" target="_blank" rel="noopener noreferrer"></a><div class="popover-merchant" id="popoverMerchant"></div><div class="popover-price" id="popoverPrice"></div><div class="popover-palette" id="popoverPalette"></div><a class="popover-link" id="popoverVisit" target="_blank" rel="noopener noreferrer">Visit ↗</a></aside></div><figcaption class="foot" id="caption">Preparing the product palette…</figcaption></figure>
+    <div>
+      <div class="target-box"><img id="targetPreview" alt="Portrait used as the mosaic target"><div class="target-description"><strong>How the match works</strong><span>Uses five sampled colors per product and a perceptual color distance. Saved feed palettes are reused; other photos are analyzed in this browser.</span></div></div>
+      <p class="foot">Product color palettes are stored in BuyGet's local catalog database. Images are fetched from the original feed URLs for display; the palette scan does not retain image files.</p>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const canvas = $('#mosaic'), ctx = canvas.getContext('2d', {willReadFrequently:true});
+  const targetPreview = $('#targetPreview'), statusEl = $('#status'), bar = $('#bar');
+  const popup = $('#productPopover'), mosaicFrame = $('#mosaicFrame');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#f9d98e"/><stop offset="1" stop-color="#ef9c62"/></linearGradient><linearGradient id="skin" x2="0" y2="1"><stop stop-color="#f5c39b"/><stop offset="1" stop-color="#cf835b"/></linearGradient></defs><rect width="300" height="300" rx="38" fill="url(#bg)"/><path d="M47 300c8-53 43-78 103-78s95 25 103 78" fill="#315248"/><path d="M78 124c-4-72 34-101 82-99 61 2 79 47 66 108l-15 49H91z" fill="#3b2b26"/><ellipse cx="150" cy="143" rx="70" ry="83" fill="url(#skin)"/><path d="M81 111c8-62 56-91 108-69 20 9 33 26 38 52-31-14-45-37-49-48-21 29-60 47-97 50z" fill="#3b2b26"/><path d="M112 139c10-7 20-7 29 0m18 0c10-7 20-7 29 0" fill="none" stroke="#47312a" stroke-width="6" stroke-linecap="round"/><ellipse cx="126" cy="151" rx="5" ry="7" fill="#26362f"/><ellipse cx="177" cy="151" rx="5" ry="7" fill="#26362f"/><path d="M151 153c-2 13-8 24-3 28 4 3 10 2 14 0" fill="none" stroke="#ad624c" stroke-width="4" stroke-linecap="round"/><path d="M126 192c14 16 38 19 54-1" fill="none" stroke="#8e403d" stroke-width="6" stroke-linecap="round"/><circle cx="101" cy="172" r="10" fill="#e9937c" opacity=".48"/><circle cx="200" cy="172" r="10" fill="#e9937c" opacity=".48"/></svg>`;
+  let targetUrl = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml'}));
+  let products = [], usable = [], targetImage = new Image(), cacheDb, chosenTiles = new Int32Array(0), activeGrid = 0, pinnedPopup = false;
+  targetImage.onload = () => { targetPreview.src = targetUrl; drawMosaic(); };
+  targetImage.src = targetUrl;
+
+  function openCache() {
+    return new Promise((resolve) => {
+      if (!('indexedDB' in window)) return resolve(null);
+      const req = indexedDB.open('buyget-mosaic-palette-v1', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('palette', {keyPath:'id'});
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    });
+  }
+  function cacheRead(id) {
+    return new Promise((resolve) => {
+      if (!cacheDb) return resolve(null);
+      const req = cacheDb.transaction('palette').objectStore('palette').get(id);
+      req.onsuccess = () => resolve(req.result?.colors || null); req.onerror = () => resolve(null);
+    });
+  }
+  function cacheWrite(id, colors) {
+    if (!cacheDb) return;
+    try { cacheDb.transaction('palette','readwrite').objectStore('palette').put({id,colors}); } catch (_) {}
+  }
+  function rgbLab(r,g,b) {
+    r/=255;g/=255;b/=255;
+    r=r>.04045?((r+.055)/1.055)**2.4:r/12.92;
+    g=g>.04045?((g+.055)/1.055)**2.4:g/12.92;
+    b=b>.04045?((b+.055)/1.055)**2.4:b/12.92;
+    let x=(r*.4124+g*.3576+b*.1805)/.95047, y=(r*.2126+g*.7152+b*.0722), z=(r*.0193+g*.1192+b*.9505)/1.08883;
+    const f=v=>v>.008856?Math.cbrt(v):7.787*v+16/116;
+    const fx=f(x),fy=f(y),fz=f(z); return [116*fy-16,500*(fx-fy),200*(fy-fz)];
+  }
+  function samplePalette(img) {
+    const c=document.createElement('canvas'); c.width=24;c.height=24;
+    const x=c.getContext('2d',{willReadFrequently:true});
+    const side=Math.min(img.naturalWidth,img.naturalHeight), sx=(img.naturalWidth-side)/2, sy=(img.naturalHeight-side)/2;
+    x.drawImage(img,sx,sy,side,side,0,0,24,24);
+    const data=x.getImageData(0,0,24,24).data, pixels=[];
+    for(let i=0;i<data.length;i+=16){ if(data[i+3]>180) pixels.push(rgbLab(data[i],data[i+1],data[i+2])); }
+    const centers=[]; for(let i=0;i<5;i++) centers.push(pixels[Math.floor((i+.5)*pixels.length/5)] || [50,0,0]);
+    for(let pass=0;pass<6;pass++){
+      const sums=centers.map(()=>[0,0,0,0]);
+      for(const p of pixels){let best=0,bd=Infinity;for(let k=0;k<centers.length;k++){const d=(p[0]-centers[k][0])**2+(p[1]-centers[k][1])**2+(p[2]-centers[k][2])**2;if(d<bd){bd=d;best=k;}}const s=sums[best];s[0]+=p[0];s[1]+=p[1];s[2]+=p[2];s[3]++;}
+      for(let k=0;k<centers.length;k++)if(sums[k][3])centers[k]=sums[k].slice(0,3).map(v=>v/sums[k][3]);
+    }
+    return centers;
+  }
+  function loadImage(item) {
+    return new Promise((resolve)=>{
+      const img=new Image(); img.onload=()=>resolve(img); img.onerror=()=>resolve(null); img.src=`/image/${item.id}`;
+    });
+  }
+  async function prepare() {
+    cacheDb=await openCache();
+    const cachedOnly=$('#imageSet').value==='cached';
+    const data=await fetch(`/api/products?limit=360&cached=${cachedOnly?1:0}`).then(r=>r.json()); products=data.products||[];
+    const summary=data.palette_summary||{};
+    $('#paletteSummary').textContent=`Saved palettes: ${Number(summary.images_ready||0).toLocaleString()} images · ${Number(summary.products_ready||0).toLocaleString()} products ready · ${Number(summary.images_failed||0).toLocaleString()} image URLs unavailable`;
+    if(!products.length){statusEl.textContent=cachedOnly?'No cached feed photos found; choose “Sample across all feeds”.':'No feed images found in the local catalog.';return;}
+    let next=0, completed=0; const output=new Array(products.length);
+    async function worker(){while(true){const i=next++;if(i>=products.length)return;const item=products[i];const serverColors=item.palette_status==='ready'&&item.palette_rgb?.length?item.palette_rgb.map(([r,g,b])=>rgbLab(r,g,b)):null;let colors=serverColors||await cacheRead(item.id);const img=await loadImage(item);if(img){if(!colors){try{colors=samplePalette(img);cacheWrite(item.id,colors);}catch(_){colors=null;}}if(colors)output[i]={...item,img,colors,paletteSource:serverColors?'catalog':'browser'};}completed++;if(completed%8===0||completed===products.length){statusEl.textContent=`Preparing product colors · ${completed}/${products.length}`;bar.style.width=`${completed/products.length*100}%`;}}}
+    await Promise.all(Array.from({length:10},worker)); usable=output.filter(Boolean);
+    if(!usable.length){statusEl.textContent='Could not load product photos. Check the local catalog image hosts.';return;}
+    const savedCount=usable.filter(item=>item.paletteSource==='catalog').length;
+    statusEl.textContent=`Ready · ${usable.length} product images · ${savedCount} using saved feed palettes`;
+    $('#caption').textContent=cachedOnly
+      ? `Using ${usable.length} real product photos already cached from the connected Rakuten feeds. Choose the broader sample to try loading up to 360 images.`
+      : `Using ${usable.length} distinct product images sampled evenly across the available Rakuten feeds.`;
+    drawMosaic();
+  }
+  function drawCover(context,img,x,y,w,h){const side=Math.min(img.naturalWidth,img.naturalHeight),sx=(img.naturalWidth-side)/2,sy=(img.naturalHeight-side)/2;context.drawImage(img,sx,sy,side,side,x,y,w,h);}
+  function drawMosaic(){if(!usable.length||!targetImage.complete||!targetImage.naturalWidth)return;
+    const n=Number($('#gridSize').value),tile=Number($('#tileSize').value);$('#gridLabel').textContent=`${n} × ${n}`;$('#tileLabel').textContent=`${tile} px`;
+    const target=document.createElement('canvas');target.width=n;target.height=n;const tx=target.getContext('2d',{willReadFrequently:true});tx.fillStyle='#e6c98e';tx.fillRect(0,0,n,n);const side=Math.min(targetImage.naturalWidth,targetImage.naturalHeight);tx.drawImage(targetImage,(targetImage.naturalWidth-side)/2,(targetImage.naturalHeight-side)/2,side,side,0,0,n,n);
+    const pixels=tx.getImageData(0,0,n,n).data;canvas.width=n*tile;canvas.height=n*tile;ctx.clearRect(0,0,canvas.width,canvas.height);activeGrid=n;chosenTiles=new Int32Array(n*n);
+    const counts=new Uint16Array(usable.length), chosen=new Int32Array(n*n);chosen.fill(-1);
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const p=(y*n+x)*4, lab=rgbLab(pixels[p],pixels[p+1],pixels[p+2]);let bi=0,bs=Infinity;
+      for(let i=0;i<usable.length;i++){let colorDist=Infinity;for(const c of usable[i].colors){const d=(lab[0]-c[0])**2+(lab[1]-c[1])**2+(lab[2]-c[2])**2;if(d<colorDist)colorDist=d;}
+        const repeat=counts[i]*2.4;let neighbor=0;if(x&&chosen[y*n+x-1]===i)neighbor+=26;if(y&&chosen[(y-1)*n+x]===i)neighbor+=26;
+        const score=colorDist+repeat+neighbor+(Math.random()*.03);if(score<bs){bs=score;bi=i;}}
+      chosen[y*n+x]=bi;chosenTiles[y*n+x]=bi;counts[bi]++;drawCover(ctx,usable[bi].img,x*tile,y*tile,tile,tile);
+    }
+    closePopup();
+    $('#download').disabled=false;$('#caption').textContent=`${n*n.toLocaleString()} tiles · ${usable.length} product images · each tile uses a cached five-color palette.`;
+  }
+  function closePopup(){popup.hidden=true;pinnedPopup=false;}
+  function showProduct(event,pin=false){
+    if(!activeGrid||!usable.length)return;
+    const rect=canvas.getBoundingClientRect(), x=Math.max(0,Math.min(activeGrid-1,Math.floor((event.clientX-rect.left)/rect.width*activeGrid))), y=Math.max(0,Math.min(activeGrid-1,Math.floor((event.clientY-rect.top)/rect.height*activeGrid)));
+    const productIndex=chosenTiles[y*activeGrid+x], item=usable[productIndex];if(!item)return;
+    $('#popoverImage').src=`/image/${item.id}`;$('#popoverImage').alt=item.title;
+    const title=$('#popoverTitle');title.textContent=item.title;title.href=item.visit_url||'#';title.onclick=event=>{if(!item.visit_url)event.preventDefault();};
+    $('#popoverMerchant').textContent=item.merchant_name||item.merchant||'Rakuten advertiser';
+    const amount=Number(item.price);$('#popoverPrice').textContent=item.price&&Number.isFinite(amount)?`${amount.toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})} ${item.currency||''}`.trim():'Price unavailable';
+    $('#popoverPalette').textContent=item.paletteSource==='catalog'?'Five colors saved for this feed image':'Colors analyzed in this browser';
+    const visit=$('#popoverVisit');visit.href=item.visit_url||'#';visit.hidden=!item.visit_url;
+    popup.hidden=false;pinnedPopup=pin;
+    const frameRect=mosaicFrame.getBoundingClientRect(),width=popup.offsetWidth,height=popup.offsetHeight;
+    const pointerX=event.clientX-frameRect.left,pointerY=event.clientY-frameRect.top;
+    popup.style.left=`${Math.max(8,Math.min(frameRect.width-width-8,pointerX+12))}px`;
+    popup.style.top=`${Math.max(8,Math.min(frameRect.height-height-8,pointerY+12))}px`;
+  }
+  canvas.addEventListener('mousemove',event=>{if(!pinnedPopup)showProduct(event);});
+  canvas.addEventListener('click',event=>{if(pinnedPopup){closePopup();return;}showProduct(event,true);});
+  mosaicFrame.addEventListener('mouseleave',()=>{if(!pinnedPopup)closePopup();});
+  $('#popoverClose').addEventListener('click',closePopup);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closePopup();});
+  document.addEventListener('click',event=>{if(!popup.hidden&&!pinnedPopup&&!mosaicFrame.contains(event.target))closePopup();});
+  $('#make').addEventListener('click',drawMosaic);
+  $('#imageSet').addEventListener('change',()=>{usable=[];products=[];statusEl.textContent='Loading selected product images…';bar.style.width='0';prepare().catch(()=>{statusEl.textContent='Could not read the local product catalog.';});});
+  $('#gridSize').addEventListener('input',()=>{$('#gridLabel').textContent=`${$('#gridSize').value} × ${$('#gridSize').value}`;});
+  $('#tileSize').addEventListener('input',()=>{$('#tileLabel').textContent=`${$('#tileSize').value} px`;});
+  $('#targetFile').addEventListener('change',event=>{const file=event.target.files?.[0];if(!file)return;const next=URL.createObjectURL(file);const img=new Image();img.onload=()=>{if(targetUrl.startsWith('blob:'))URL.revokeObjectURL(targetUrl);targetUrl=next;targetImage=img;targetPreview.src=next;drawMosaic();};img.src=next;});
+  $('#download').addEventListener('click',()=>{const a=document.createElement('a');a.download='buyget-product-mosaic.png';a.href=canvas.toDataURL('image/png');a.click();});
+  prepare().catch(()=>{statusEl.textContent='Could not read the local product catalog.';});
+})();
+</script>
+</body>
+</html>
