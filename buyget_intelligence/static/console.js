@@ -15,6 +15,7 @@ let refreshTimer;
 let catalogPartner;
 let catalogPage = 1;
 let catalogRequest = 0;
+let catalogPartnerProfileRequest = 0;
 function showView(view) {
   for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== view;
   for (const button of document.querySelectorAll("[data-view]")) {
@@ -1128,7 +1129,9 @@ function rakutenMatches() {
       status: partners[mid]?.status || (rakutenWorkspace.relationships_complete ? "not-applied" : "unknown"),
       feed: directory[mid]?.feed_offered, imported: feeds[mid],
       market: directory[mid]?.market || "Unknown", shipping: directory[mid]?.ships_to || "Unknown",
-      website: directory[mid]?.website || ""}))
+      website: directory[mid]?.website || "", logo: directory[mid]?.logo_url || "",
+      description: directory[mid]?.description || "", networkId: directory[mid]?.network_id || "",
+      profileAvailable: directory[mid]?.profile_available === true}))
     .filter((row) => (!search || `${row.name} ${row.mid}`.toLowerCase().includes(search)) &&
       (!market || row.market === market) && matchesShipping(row.shipping, shipping) &&
       (!feed || (feed === "imported" ? row.imported : row.feed || row.imported)) &&
@@ -1151,6 +1154,18 @@ function renderRakutenWorkspace() {
     const card = document.createElement("article");
     card.className = "rakuten-advertiser";
     const info = document.createElement("div");
+    info.className = "rakuten-advertiser-info";
+    if (row.logo) {
+      const logo = document.createElement("img");
+      logo.className = "rakuten-advertiser-logo";
+      logo.src = row.logo;
+      logo.alt = `${row.name} logo`;
+      logo.loading = "lazy";
+      logo.referrerPolicy = "no-referrer";
+      logo.addEventListener("error", () => logo.remove(), {once: true});
+      info.append(logo);
+    }
+    const text = document.createElement("div");
     const name = document.createElement("strong");
     name.textContent = row.name;
     const meta = document.createElement("small");
@@ -1158,7 +1173,14 @@ function renderRakutenWorkspace() {
     meta.textContent = [`MID ${row.mid}`, row.market, statuses[row.status] || row.status.replaceAll("-", " "),
       row.imported ? `Feed imported ${new Date(row.imported).toLocaleDateString("en-US")}`
         : row.feed ? "Feed offered · access not verified" : ""].filter(Boolean).join(" · ");
-    info.append(name, meta);
+    text.append(name, meta);
+    if (row.description) {
+      const summary = document.createElement("small");
+      summary.className = "rakuten-advertiser-summary";
+      summary.textContent = `Program summary · ${row.description}`;
+      text.append(summary);
+    }
+    info.append(text);
     const actions = document.createElement("div");
     actions.className = "rakuten-actions";
     const newTab = (label, href) => {
@@ -1169,12 +1191,86 @@ function renderRakutenWorkspace() {
       link.rel = "noopener noreferrer";
       return link;
     };
+    const details = document.createElement("button");
+    details.type = "button";
+    details.textContent = "Partner details";
+    details.addEventListener("click", () => openAdvertiserCard(row));
+    actions.append(details);
     if (row.website) actions.append(newTab("Store website ↗", row.website));
     actions.append(newTab("Apply", `https://publisher.rakutenadvertising.com/advertisers/${row.mid}/about`));
     card.append(info, actions);
     output.append(card);
   }
 }
+
+function appendProfileField(container, label, value) {
+  if (value === undefined || value === null || value === "") return;
+  const row = document.createElement("p");
+  const title = document.createElement("strong");
+  title.textContent = `${label}: `;
+  row.append(title, document.createTextNode(String(value)));
+  container.append(row);
+}
+
+async function openAdvertiserCard(row) {
+  const dialog = byId("rakutenAdvertiserDialog");
+  const content = byId("rakutenAdvertiserDetails");
+  content.replaceChildren();
+  byId("rakutenAdvertiserTitle").textContent = row.name;
+  const loading = document.createElement("p");
+  loading.textContent = "Loading cached advertiser profile…";
+  content.append(loading);
+  dialog.showModal();
+  try {
+    const query = new URLSearchParams({mid: row.mid});
+    if (row.networkId) query.set("network_id", row.networkId);
+    const {profile, contacts_visible: contactsVisible} = await admin(`advertiser-card?${query}`);
+    content.replaceChildren();
+    if (profile.logo_url) {
+      const logo = document.createElement("img");
+      logo.className = "rakuten-profile-logo";
+      logo.src = profile.logo_url;
+      logo.alt = `${profile.name} logo`;
+      logo.referrerPolicy = "no-referrer";
+      logo.addEventListener("error", () => logo.remove(), {once: true});
+      content.append(logo);
+    }
+    appendProfileField(content, "MID", profile.merchant_id);
+    appendProfileField(content, "Rakuten network", profile.network_id);
+    appendProfileField(content, "Program summary", profile.description || "No description provided in the source data.");
+    appendProfileField(content, "Data coverage", profile.source_note);
+    appendProfileField(content, "Store website", profile.url);
+    appendProfileField(content, "Ships to", profile.ships_to);
+    appendProfileField(content, "Product feed", profile.product_feed);
+    appendProfileField(content, "Premium advertiser", profile.premium_advertiser);
+    appendProfileField(content, "DSA", profile.dsa);
+    appendProfileField(content, "DSA specifications", profile.dsa_specs);
+    appendProfileField(content, "Media opt-out report", profile.media_opt_report);
+    appendProfileField(content, "Cross-device tracking", profile.cross_device_tracking);
+    appendProfileField(content, "Deep links", profile.deep_links);
+    appendProfileField(content, "ITP compliant", profile.itp_compliant);
+    if (contactsVisible && profile.contact && Object.values(profile.contact).some(Boolean)) {
+      const heading = document.createElement("h4");
+      heading.textContent = "Administrator-only contact details";
+      content.append(heading);
+      appendProfileField(content, "Contact", profile.contact.contact_name);
+      appendProfileField(content, "Title", profile.contact.contact_job_title);
+      appendProfileField(content, "Email", profile.contact.contact_email);
+      appendProfileField(content, "Phone", profile.contact.contact_phone);
+      appendProfileField(content, "Country", profile.contact.contact_country);
+    } else if (contactsVisible) {
+      appendProfileField(content, "Contact", "No contact details in the source data.");
+    }
+    if (!profile.logo_url) appendProfileField(content, "Logo", "No logo URL in the source data.");
+  } catch (error) {
+    content.replaceChildren();
+    const message = document.createElement("p");
+    message.textContent = error.message || "Could not load the cached advertiser profile.";
+    content.append(message);
+  }
+}
+
+byId("rakutenAdvertiserClose").addEventListener("click", () => byId("rakutenAdvertiserDialog").close());
 byId("rakutenPrev").addEventListener("click", () => { rakutenPage--; renderRakutenWorkspace(); });
 byId("rakutenNext").addEventListener("click", () => { rakutenPage++; renderRakutenWorkspace(); });
 
@@ -1295,6 +1391,7 @@ function renderCatalogSummary() {
     button.textContent = partner.name;
     button.addEventListener("click", () => {
       catalogPartner = partner;
+      loadCatalogPartnerProfile(partner);
       byId("rakutenHistory").open = false;
       byId("rakutenHistory").hidden = partner.network !== "rakuten";
       byId("rakutenHistoryRows").replaceChildren();
@@ -1308,6 +1405,96 @@ function renderCatalogSummary() {
     summary.tBodies[0].rows[index].cells[0].replaceChildren(button);
   });
   byId("catalogSummary").replaceChildren(summary);
+}
+
+async function loadCatalogPartnerProfile(partner) {
+  const request = ++catalogPartnerProfileRequest;
+  const panel = byId("catalogPartnerProfile");
+  panel.classList.remove("has-profile");
+  panel.replaceChildren();
+  const loading = document.createElement("p");
+  loading.textContent = "Loading partner profile…";
+  panel.append(loading);
+  if (partner.network !== "rakuten") {
+    loading.textContent = "A cached advertiser profile is not available for this network.";
+    return;
+  }
+  try {
+    const query = new URLSearchParams({mid: partner.id});
+    if (partner.network_id) query.set("network_id", partner.network_id);
+    const {profile, contacts_visible: contactsVisible} = await admin(`advertiser-card?${query}`);
+    if (request !== catalogPartnerProfileRequest || catalogPartner !== partner) return;
+    panel.replaceChildren();
+    panel.classList.add("has-profile");
+    const heading = document.createElement("div");
+    heading.className = "catalog-partner-profile-heading";
+    if (profile.logo_url) {
+      const logo = document.createElement("img");
+      logo.className = "catalog-partner-profile-logo";
+      logo.src = profile.logo_url;
+      logo.alt = `${profile.name || partner.name} logo`;
+      logo.loading = "lazy";
+      logo.referrerPolicy = "no-referrer";
+      logo.addEventListener("error", () => logo.remove(), {once: true});
+      heading.append(logo);
+    }
+    const title = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = profile.name || partner.name;
+    title.append(name);
+    const summary = document.createElement("p");
+    summary.textContent = profile.description ? `Catalog summary · ${profile.description}` : "No program summary is available in the source data.";
+    title.append(summary);
+    heading.append(title);
+    panel.append(heading);
+    const fields = document.createElement("div");
+    fields.className = "catalog-partner-profile-fields";
+    fields.innerHTML = [
+      detail("MID", profile.merchant_id),
+      detail("Category", partner.category),
+      detail("Program website", profile.url, true),
+      detail("Ships to", profile.ships_to),
+      detail("Product feed", boolLabel(profile.product_feed)),
+      detail("Premium advertiser", boolLabel(profile.premium_advertiser)),
+      detail("Deep links", boolLabel(profile.deep_links)),
+      detail("Cross-device tracking", boolLabel(profile.cross_device_tracking)),
+      detail("ITP compliant", boolLabel(profile.itp_compliant)),
+      detail("Media optimization report", boolLabel(profile.media_opt_report)),
+      detail("DSA", boolLabel(profile.dsa)),
+      detail("DSA specifications", profile.dsa_specs),
+    ].join("");
+    panel.append(fields);
+    if (!profile.logo_url) {
+      const note = document.createElement("p");
+      note.textContent = "The source data does not include a logo URL for this partner.";
+      panel.append(note);
+    }
+    if (contactsVisible && profile.contact && Object.values(profile.contact).some(Boolean)) {
+      const contacts = document.createElement("details");
+      contacts.className = "catalog-partner-contacts";
+      const summary = document.createElement("summary");
+      summary.textContent = "Administrator-only contact details";
+      contacts.append(summary);
+      const contactFields = document.createElement("div");
+      contactFields.className = "catalog-partner-profile-fields";
+      contactFields.innerHTML = [
+        detail("Contact", profile.contact.contact_name),
+        detail("Title", profile.contact.contact_job_title),
+        detail("Email", profile.contact.contact_email),
+        detail("Phone", profile.contact.contact_phone),
+        detail("Country", profile.contact.contact_country),
+      ].join("");
+      contacts.append(contactFields);
+      panel.append(contacts);
+    }
+  } catch (error) {
+    if (request !== catalogPartnerProfileRequest || catalogPartner !== partner) return;
+    panel.replaceChildren();
+    panel.classList.remove("has-profile");
+    const message = document.createElement("p");
+    message.textContent = error.message || "Partner profile could not be loaded.";
+    panel.append(message);
+  }
 }
 
 async function loadCatalogItems(page) {

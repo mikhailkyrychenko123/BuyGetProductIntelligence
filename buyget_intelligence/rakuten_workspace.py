@@ -76,18 +76,85 @@ def unpack_relationships(snapshot):
     return False, {mid: {"name": name, "status": "active"} for mid, name in snapshot.items()}
 
 
-def directory(path):
+def directory(path, catalog_path=None):
     if not path.is_file():
         return {}
     with path.open(encoding="utf-8-sig", newline="") as source:
         markets = {"1": "US", "3": "UK", "5": "Canada", "7": "France", "8": "Brazil", "9": "Germany", "11": "Japan", "41": "Australia"}
-        return {
-            row["advertiser_id"]: {"name": row["name"], "feed_offered": row.get("product_feed", "").lower() == "true",
-                                   "market": markets.get(row.get("network"), "Unknown"),
-                                   "ships_to": row.get("ships_to") or "Unknown", "website": advertiser_website(row.get("url")),
-                                   "rakuten_site_id": row.get("rakuten_site_id", "")}
-            for row in csv.DictReader(source) if re.fullmatch(r"[0-9]{1,20}", row.get("advertiser_id", ""))
-        }
+        profiles = {}
+        if catalog_path and Path(catalog_path).is_file():
+            try:
+                uri = Path(catalog_path).resolve().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as db:
+                    db.row_factory = sqlite3.Row
+                    profiles = {(row["network_id"], row["merchant_id"]): dict(row) for row in db.execute("""
+                        SELECT network_id, merchant_id, name, url, logo_url, description, ships_to,
+                               product_feed, premium_advertiser, dsa, dsa_specs, media_opt_report,
+                               cross_device_tracking, deep_links, itp_compliant
+                        FROM advertiser_profiles WHERE network='rakuten'
+                    """)}
+            except sqlite3.Error:
+                profiles = {}
+        result = {}
+        for row in csv.DictReader(source):
+            mid = row.get("advertiser_id", "")
+            if not re.fullmatch(r"[0-9]{1,20}", mid):
+                continue
+            network_id = row.get("network", "")
+            profile = profiles.get((network_id, mid), {})
+            result[mid] = {
+                "name": profile.get("name") or row["name"],
+                "feed_offered": (profile.get("product_feed") or row.get("product_feed", "")).lower() == "true",
+                "market": markets.get(network_id, "Unknown"),
+                "ships_to": profile.get("ships_to") or row.get("ships_to") or "Unknown",
+                "website": advertiser_website(profile.get("url") or row.get("url")),
+                "logo_url": profile.get("logo_url", ""),
+                "description": profile.get("description", ""),
+                "network_id": network_id,
+                "profile_available": bool(profile),
+                "premium_advertiser": profile.get("premium_advertiser", ""),
+                "dsa": profile.get("dsa", ""),
+                "dsa_specs": profile.get("dsa_specs", ""),
+                "media_opt_report": profile.get("media_opt_report", ""),
+                "cross_device_tracking": profile.get("cross_device_tracking", ""),
+                "deep_links": profile.get("deep_links", ""),
+                "itp_compliant": profile.get("itp_compliant", ""),
+                "rakuten_site_id": row.get("rakuten_site_id", ""),
+            }
+        return result
+
+
+def advertiser_profile(catalog_path, mid, network_id="", include_contact=False):
+    """Read a cached advertiser card; contact data is opt-in for operator callers only."""
+    if not Path(catalog_path).is_file() or not re.fullmatch(r"[0-9]{1,20}", str(mid)):
+        return None
+    try:
+        uri = Path(catalog_path).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            query = """SELECT network_id, merchant_id, name, url, logo_url, description, ships_to,
+                              product_feed, premium_advertiser, dsa, dsa_specs, media_opt_report,
+                              cross_device_tracking, deep_links, itp_compliant
+                       FROM advertiser_profiles WHERE network='rakuten' AND merchant_id=?"""
+            args = [str(mid)]
+            if network_id:
+                query += " AND network_id=?"
+                args.append(str(network_id))
+            query += " ORDER BY network_id LIMIT 1"
+            row = db.execute(query, args).fetchone()
+            if not row:
+                return None
+            profile = dict(row)
+            if include_contact:
+                contact = db.execute("""SELECT contact_name, contact_job_title, contact_email,
+                                              contact_phone, contact_country
+                                       FROM advertiser_contacts WHERE network='rakuten'
+                                       AND network_id=? AND merchant_id=?""",
+                                     (profile["network_id"], profile["merchant_id"])).fetchone()
+                profile["contact"] = dict(contact) if contact else {}
+            return profile
+    except sqlite3.Error:
+        return None
 
 
 def advertiser_website(value):

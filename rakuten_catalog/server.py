@@ -8,6 +8,7 @@ import io
 import json
 import re
 import os
+import secrets
 import sqlite3
 import threading
 import time
@@ -19,8 +20,9 @@ import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 from pathlib import Path
-from catalog import catalog_price, init_catalog, import_text_feed, original_url
+from catalog import backfill_partner_profiles, catalog_price, init_catalog, import_text_feed, original_url
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -52,6 +54,9 @@ progress = {
 }
 request_lock = threading.Lock()
 last_api_request = 0.0
+admin_sessions: dict[str, float] = {}
+admin_sessions_lock = threading.Lock()
+ADMIN_SESSION_TTL = 60 * 60
 
 
 def utc_now() -> str:
@@ -61,7 +66,33 @@ def utc_now() -> str:
 def advertisers() -> list[dict]:
     with CSV_PATH.open("r", encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
+    try:
+        with db_connect() as db:
+            profiles = {(row["network_id"], row["merchant_id"]): dict(row) for row in db.execute("""
+                SELECT advertiser_profiles.merchant_id, advertiser_profiles.network_id,
+                       advertiser_profiles.url, advertiser_profiles.logo_url, advertiser_profiles.description,
+                       advertiser_profiles.ships_to, advertiser_profiles.product_feed, advertiser_profiles.premium_advertiser,
+                       active_partners.category,
+                       advertiser_profiles.dsa, advertiser_profiles.dsa_specs, advertiser_profiles.media_opt_report,
+                       advertiser_profiles.cross_device_tracking, advertiser_profiles.deep_links, advertiser_profiles.itp_compliant
+                FROM advertiser_profiles LEFT JOIN active_partners
+                    ON active_partners.network=advertiser_profiles.network
+                    AND active_partners.merchant_id=advertiser_profiles.merchant_id
+                    AND active_partners.network_id=advertiser_profiles.network_id
+                WHERE advertiser_profiles.network='rakuten'
+            """)}
+    except sqlite3.Error:
+        profiles = {}
     for row in rows:
+        row.pop("contact_name", None)
+        row.pop("contact_job_title", None)
+        row.pop("contact_email", None)
+        row.pop("contact_phone", None)
+        row.pop("contact_country", None)
+        profile = profiles.get((row.get("network", ""), row.get("advertiser_id", "")), {})
+        for key, value in profile.items():
+            if value:
+                row[key] = value
         row["network_name"] = NETWORK_NAMES.get(row.get("network", ""), f"Network {row.get('network', '?')}")
     return rows
 
@@ -330,7 +361,8 @@ def fetch_active_partnerships(token: str) -> tuple[int, int, int, list[dict[str,
                 categories = advertiser.get("categories") or []
                 category = json.dumps([value for value in categories if isinstance(value, str)], ensure_ascii=False) if isinstance(categories, list) and categories else ""
                 name = advertiser.get("name") or ads.get(mid, {}).get("name") or f"MID {mid}"
-                partners[mid] = (mid, name, category if isinstance(category, str) else "")
+                network_id = str(advertiser.get("network", "")).strip()
+                partners[mid] = (mid, network_id, name, category if isinstance(category, str) else "")
             key = mid or json.dumps(row, sort_keys=True)
             if key not in seen:
                 seen.add(key)
@@ -356,12 +388,13 @@ def fetch_active_partnerships(token: str) -> tuple[int, int, int, list[dict[str,
             break
     if len(partners) < api_total or len(partners) != active_count:
         raise RuntimeError("Список активных партнёров получен не полностью")
-    current = {mid: value[1] for mid, value in partners.items()}
+    current = {mid: value[2] for mid, value in partners.items()}
     added = [{"mid": mid, "name": current[mid]} for mid in sorted(current.keys() - previous.keys())]
     removed = [{"mid": mid, "name": previous[mid]} for mid in sorted(previous.keys() - current.keys())]
     with db_connect() as db:
         db.execute("DELETE FROM active_partners WHERE network='rakuten'")
-        db.executemany("INSERT INTO active_partners (network, merchant_id, name, category) VALUES ('rakuten', ?, ?, ?)", partners.values())
+        db.executemany("INSERT INTO active_partners (network, merchant_id, network_id, name, category) VALUES ('rakuten', ?, ?, ?, ?)", partners.values())
+        backfill_partner_profiles(db)
     feed_count = sum(1 for mid in seen if mid in ads and ads[mid].get("product_feed", "").lower() == "true")
     return active_count, api_total, feed_count, added, removed
 
@@ -541,6 +574,8 @@ def run_sync(token: str, mids: list[str], force: bool) -> None:
                 continue
             set_progress(current_mid=mid, current_store=ad.get("name", ""))
             _, _, result = sync_one(ad, token, force)
+            with db_connect() as db:
+                backfill_partner_profiles(db)
             with progress_lock:
                 progress["done"] += 1
                 if result == "empty":
@@ -559,12 +594,14 @@ def run_sync(token: str, mids: list[str], force: bool) -> None:
         set_progress(running=False)
 
 
-def send_json(handler: BaseHTTPRequestHandler, data, status: int = 200) -> None:
+def send_json(handler: BaseHTTPRequestHandler, data, status: int = 200, headers: dict[str, str] | None = None) -> None:
     raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Content-Length", str(len(raw)))
     handler.send_header("Cache-Control", "no-store")
+    for name, value in (headers or {}).items():
+        handler.send_header(name, value)
     handler.end_headers()
     handler.wfile.write(raw)
 
@@ -586,6 +623,33 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(data)
+
+    def create_admin_session(self) -> str:
+        session = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        with admin_sessions_lock:
+            expired = [key for key, expiry in admin_sessions.items() if expiry <= now]
+            for key in expired:
+                admin_sessions.pop(key, None)
+            admin_sessions[session] = now + ADMIN_SESSION_TTL
+        return f"rakuten_catalog_admin={session}; Path=/; Max-Age={ADMIN_SESSION_TTL}; HttpOnly; SameSite=Strict"
+
+    def is_admin_session(self) -> bool:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except Exception:
+            return False
+        morsel = cookie.get("rakuten_catalog_admin")
+        if not morsel:
+            return False
+        now = time.monotonic()
+        with admin_sessions_lock:
+            expiry = admin_sessions.get(morsel.value, 0)
+            if expiry <= now:
+                admin_sessions.pop(morsel.value, None)
+                return False
+            return True
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -611,6 +675,8 @@ class Handler(BaseHTTPRequestHandler):
                     FROM active_partners p ORDER BY p.name COLLATE NOCASE
                 """).fetchall()
             return send_json(self, [dict(row) for row in rows])
+        if parsed.path == "/api/admin/session":
+            return send_json(self, {"authenticated": self.is_admin_session()})
         if parsed.path == "/api/storefront":
             network = qs.get("network", ["rakuten"])[0]
             mid = qs.get("mid", [""])[0]
@@ -680,7 +746,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/sync/stop":
             set_progress(cancel_requested=True, message="Останавливаю после текущего запроса…")
             return send_json(self, {"ok": True})
-        if parsed.path not in ("/api/sync", "/api/partners", "/api/creatives"):
+        if parsed.path not in ("/api/sync", "/api/partners", "/api/creatives", "/api/admin/contacts"):
             return send_json(self, {"error": "Not found"}, 404)
         origin = self.headers.get("Origin", "")
         if origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
@@ -692,6 +758,21 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except Exception:
             return send_json(self, {"error": "Invalid JSON"}, 400)
+        if parsed.path == "/api/admin/contacts":
+            if origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+                return send_json(self, {"error": "Контакты доступны только из локальной админ-панели"}, 403)
+            if not self.is_admin_session():
+                return send_json(self, {"error": "Сначала подтвердите админ-доступ действующим Rakuten API token"}, 401)
+            mid = str(payload.get("mid", ""))
+            network = str(payload.get("network", "rakuten"))
+            if network not in ("rakuten", "cj") or not mid.isascii() or not mid.isdecimal():
+                return send_json(self, {"error": "Некорректный ID партнёра"}, 400)
+            with db_connect() as db:
+                row = db.execute("""
+                    SELECT contact_name, contact_job_title, contact_email, contact_phone, contact_country
+                    FROM advertiser_contacts WHERE network=? AND network_id=? AND merchant_id=?
+                """, (network, str(payload.get("network_id", "")), mid)).fetchone()
+            return send_json(self, {"contacts": dict(row) if row else None})
         token = str(payload.get("token", "")).strip()
         if not token:
             return send_json(self, {"error": "Введите Bearer token"}, 400)
@@ -700,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
                 count, _, _, _, _ = fetch_active_partnerships(token)
             except (RuntimeError, ValueError, OSError):
                 return send_json(self, {"error": "Rakuten не вернул полный список активных партнёров. Проверьте доступ токена."}, 502)
-            return send_json(self, {"count": count})
+            return send_json(self, {"count": count}, headers={"Set-Cookie": self.create_admin_session()})
         if parsed.path == "/api/creatives":
             mid = str(payload.get("mid", ""))
             with db_connect() as db:

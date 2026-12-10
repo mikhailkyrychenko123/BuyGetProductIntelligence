@@ -72,12 +72,42 @@ def init_catalog(db):
     """)
     if "advertiser_status" not in {row[1] for row in db.execute("PRAGMA table_info(active_partners)")}:
         db.execute("ALTER TABLE active_partners ADD COLUMN advertiser_status TEXT NOT NULL DEFAULT 'active'")
+    partner_columns = {row[1] for row in db.execute("PRAGMA table_info(active_partners)")}
+    for field in ("url", "logo_url", "description", "ships_to", "product_feed", "premium_advertiser",
+                  "dsa", "dsa_specs", "media_opt_report", "cross_device_tracking", "deep_links", "itp_compliant", "network_id"):
+        if field not in partner_columns:
+            db.execute(f"ALTER TABLE active_partners ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS advertiser_profiles (
+            network TEXT NOT NULL, merchant_id TEXT NOT NULL, network_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
+            url TEXT NOT NULL DEFAULT '', logo_url TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+            ships_to TEXT NOT NULL DEFAULT '', product_feed TEXT NOT NULL DEFAULT '', premium_advertiser TEXT NOT NULL DEFAULT '',
+            dsa TEXT NOT NULL DEFAULT '', dsa_specs TEXT NOT NULL DEFAULT '', media_opt_report TEXT NOT NULL DEFAULT '',
+            cross_device_tracking TEXT NOT NULL DEFAULT '', deep_links TEXT NOT NULL DEFAULT '', itp_compliant TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (network, network_id, merchant_id)
+        )
+    """)
+    if "network_id" not in {row[1] for row in db.execute("PRAGMA table_info(advertiser_profiles)")}:
+        db.execute("ALTER TABLE advertiser_profiles ADD COLUMN network_id TEXT NOT NULL DEFAULT ''")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS advertiser_contacts (
+            network TEXT NOT NULL, merchant_id TEXT NOT NULL, contact_name TEXT NOT NULL DEFAULT '',
+            network_id TEXT NOT NULL DEFAULT '', contact_job_title TEXT NOT NULL DEFAULT '', contact_email TEXT NOT NULL DEFAULT '',
+            contact_phone TEXT NOT NULL DEFAULT '', contact_country TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (network, network_id, merchant_id)
+        )
+    """)
     columns = {row[1] for row in db.execute("PRAGMA table_info(storefront_items)")}
     for field in ("sku", "source_updated_at", "sale_price"):
         if field not in columns:
             db.execute(f"ALTER TABLE storefront_items ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
+    for table in ("advertiser_profiles", "advertiser_contacts"):
+        if "network_id" not in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN network_id TEXT NOT NULL DEFAULT ''")
     db.execute("CREATE INDEX IF NOT EXISTS idx_products_mid_sku ON products(mid, sku)")
     db.execute("CREATE INDEX IF NOT EXISTS idx_storefront_mid_sku ON storefront_items(network, merchant_id, sku)")
+    sync_advertiser_profiles(db)
+    backfill_partner_profiles(db)
     db.execute("DROP VIEW IF EXISTS storefront")
     db.execute("""
         CREATE VIEW storefront AS
@@ -106,6 +136,113 @@ def init_catalog(db):
                 AND (p.sku = '' OR i.sku = p.sku)
         )
     """)
+
+
+def profile_description(row):
+    provided = " ".join((row.get("description") or row.get("short_description") or "").split())
+    if provided:
+        return provided[:500]
+    features = []
+    if str(row.get("product_feed", "")).lower() == "true":
+        features.append("есть товарный фид")
+    countries = [value.strip() for value in (row.get("ships_to") or "").split("|") if value.strip()]
+    if countries:
+        preview = ", ".join(countries[:5])
+        if len(countries) > 5:
+            preview += f" и ещё {len(countries) - 5}"
+        features.append(f"доставка: {preview}")
+    return ("Партнёр Rakuten" + (" · " + " · ".join(features) if features else ""))[:500]
+
+
+def sync_advertiser_profiles(db, csv_path=None):
+    """Import public advertiser metadata and keep contact data in a separate table."""
+    root = Path(__file__).resolve().parent / "data"
+    path = Path(csv_path) if csv_path else root / "advertisers.private-source.csv"
+    if not path.is_file():
+        path = root / "advertisers.csv"
+    if not path.is_file():
+        return 0
+    public_fields = ("url", "logo_url", "description", "ships_to", "product_feed", "premium_advertiser",
+                     "dsa", "dsa_specs", "media_opt_report", "cross_device_tracking", "deep_links", "itp_compliant")
+    contact_fields = ("contact_name", "contact_job_title", "contact_email", "contact_phone", "contact_country")
+    count = 0
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        for row in csv.DictReader(stream):
+            network_id = (row.get("network") or "").strip()
+            network = "rakuten"
+            mid = (row.get("advertiser_id") or "").strip()
+            name = " ".join((row.get("name") or "").split())
+            if not network_id.isascii() or not network_id.isdecimal() or not mid.isascii() or not mid.isdecimal() or not name:
+                continue
+            values = {key: " ".join((row.get(key) or "").split()) for key in public_fields}
+            values["url"] = original_url(values["url"]) if values["url"] else ""
+            logo = original_url(values["logo_url"]) if values["logo_url"] else ""
+            values["logo_url"] = logo if logo.startswith("https://") else ""
+            values["description"] = profile_description({**row, **values})
+            db.execute("""
+                INSERT INTO advertiser_profiles
+                    (network, merchant_id, network_id, name, url, logo_url, description, ships_to, product_feed,
+                     premium_advertiser, dsa, dsa_specs, media_opt_report, cross_device_tracking, deep_links, itp_compliant)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(network, network_id, merchant_id) DO UPDATE SET
+                    network_id=excluded.network_id, name=excluded.name,
+                    url=CASE WHEN excluded.url!='' THEN excluded.url ELSE advertiser_profiles.url END,
+                    logo_url=CASE WHEN excluded.logo_url!='' THEN excluded.logo_url ELSE advertiser_profiles.logo_url END,
+                    description=CASE WHEN excluded.description!='' THEN excluded.description ELSE advertiser_profiles.description END,
+                    ships_to=CASE WHEN excluded.ships_to!='' THEN excluded.ships_to ELSE advertiser_profiles.ships_to END,
+                    product_feed=CASE WHEN excluded.product_feed!='' THEN excluded.product_feed ELSE advertiser_profiles.product_feed END,
+                    premium_advertiser=CASE WHEN excluded.premium_advertiser!='' THEN excluded.premium_advertiser ELSE advertiser_profiles.premium_advertiser END,
+                    dsa=CASE WHEN excluded.dsa!='' THEN excluded.dsa ELSE advertiser_profiles.dsa END,
+                    dsa_specs=CASE WHEN excluded.dsa_specs!='' THEN excluded.dsa_specs ELSE advertiser_profiles.dsa_specs END,
+                    media_opt_report=CASE WHEN excluded.media_opt_report!='' THEN excluded.media_opt_report ELSE advertiser_profiles.media_opt_report END,
+                    cross_device_tracking=CASE WHEN excluded.cross_device_tracking!='' THEN excluded.cross_device_tracking ELSE advertiser_profiles.cross_device_tracking END,
+                    deep_links=CASE WHEN excluded.deep_links!='' THEN excluded.deep_links ELSE advertiser_profiles.deep_links END,
+                    itp_compliant=CASE WHEN excluded.itp_compliant!='' THEN excluded.itp_compliant ELSE advertiser_profiles.itp_compliant END
+            """, (network, mid, network_id, name, values["url"], values["logo_url"], values["description"],
+                  values["ships_to"], values["product_feed"], values["premium_advertiser"], values["dsa"],
+                  values["dsa_specs"], values["media_opt_report"], values["cross_device_tracking"],
+                  values["deep_links"], values["itp_compliant"]))
+            contacts = {key: " ".join((row.get(key) or "").split()) for key in contact_fields}
+            if any(contacts.values()):
+                db.execute("""
+                    INSERT INTO advertiser_contacts
+                    (network, merchant_id, network_id, contact_name, contact_job_title, contact_email, contact_phone, contact_country)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(network, network_id, merchant_id) DO UPDATE SET
+                        contact_name=excluded.contact_name, contact_job_title=excluded.contact_job_title,
+                        contact_email=excluded.contact_email, contact_phone=excluded.contact_phone,
+                        contact_country=excluded.contact_country
+                """, (network, mid, network_id, *(contacts[key] for key in contact_fields)))
+            count += 1
+    return count
+
+
+def backfill_partner_profiles(db):
+    """Attach cached advertiser logo and public profile fields to current feed partners."""
+    partners = {(row[0], row[1]) for row in db.execute("""
+        SELECT merchant_id, network_id FROM active_partners WHERE network='rakuten'
+        UNION SELECT DISTINCT merchant_id, '' FROM storefront_items WHERE network='rakuten' AND source='product-catalog'
+        UNION SELECT DISTINCT mid, network FROM products WHERE mid!=''
+    """)}
+    for mid, network_id in partners:
+        profile = db.execute("""
+            SELECT * FROM advertiser_profiles WHERE network='rakuten' AND merchant_id=?
+                AND (?='' OR network_id=?) ORDER BY network_id LIMIT 1
+        """, (mid, network_id, network_id)).fetchone()
+        if not profile:
+            continue
+        db.execute("""
+            INSERT INTO active_partners (network, merchant_id, network_id, name, category, advertiser_status)
+            VALUES ('rakuten', ?, ?, ?, '', 'unverified') ON CONFLICT(network, merchant_id) DO NOTHING
+        """, (mid, profile["network_id"], profile["name"]))
+        db.execute("""
+            UPDATE active_partners SET name=?, network_id=?, url=?, logo_url=?, description=?, ships_to=?, product_feed=?,
+                premium_advertiser=?, dsa=?, dsa_specs=?, media_opt_report=?, cross_device_tracking=?, deep_links=?, itp_compliant=?
+            WHERE network='rakuten' AND merchant_id=?
+        """, (profile["name"], profile["network_id"], profile["url"], profile["logo_url"], profile["description"], profile["ships_to"],
+              profile["product_feed"], profile["premium_advertiser"], profile["dsa"], profile["dsa_specs"],
+              profile["media_opt_report"], profile["cross_device_tracking"], profile["deep_links"],
+              profile["itp_compliant"], mid))
 
 
 def import_text_feed(db, path, *, skip_current=False):
@@ -173,6 +310,7 @@ def import_text_feed(db, path, *, skip_current=False):
         db.execute("INSERT OR REPLACE INTO rakuten_snapshot_state VALUES (?, ?)", (mid, timestamp))
         db.execute("""INSERT OR IGNORE INTO active_partners(network, merchant_id, name, category, advertiser_status)
             VALUES ('rakuten', ?, ?, '', 'unverified')""", (mid, f"Rakuten advertiser {mid}"))
+        backfill_partner_profiles(db)
     return mid, count
 
 

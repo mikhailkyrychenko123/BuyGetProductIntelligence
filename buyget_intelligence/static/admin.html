@@ -404,6 +404,11 @@
         <p id="rakutenSourceSummary"></p>
         <form method="dialog"><button value="cancel">Cancel</button><button value="confirm">Confirm switch</button></form>
       </dialog>
+      <dialog id="rakutenAdvertiserDialog" class="rakuten-advertiser-dialog" aria-labelledby="rakutenAdvertiserTitle">
+        <button type="button" id="rakutenAdvertiserClose" class="dialog-close" aria-label="Close partner details">×</button>
+        <h3 id="rakutenAdvertiserTitle">Partner details</h3>
+        <div id="rakutenAdvertiserDetails" class="rakuten-profile-details" aria-live="polite"></div>
+      </dialog>
     </section>
     <section class="workspace-panel" data-panel="configuration" hidden>
         <h2>Store settings</h2>
@@ -572,6 +577,7 @@
         <div id="catalogSummary"></div>
         <section id="partnerItems" aria-labelledby="partnerItemsTitle" hidden>
           <h3 id="partnerItemsTitle"></h3>
+          <section id="catalogPartnerProfile" class="catalog-partner-profile" aria-label="Partner profile" aria-live="polite"></section>
           <details id="rakutenHistory" hidden>
             <summary>Product history · latest 100 changes</summary>
             <label>Show products<select id="rakutenHistoryFilter">

@@ -24,8 +24,8 @@ import rakuten_reports
 import store_network
 import operator_console
 from rakuten_workspace import (
-    active_partners as read_rakuten_partners, directory as rakuten_directory, feed_dates, init_workspace, private_catalog,
-    unpack_relationships,
+    active_partners as read_rakuten_partners, advertiser_profile as read_advertiser_profile,
+    directory as rakuten_directory, feed_dates, init_workspace, private_catalog, unpack_relationships,
 )
 from rakuten_promotions import giftcard_coupon_candidates
 from scenarios import (
@@ -1020,6 +1020,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(403, {"error": "This store is outside your account"})
             if path == "/admin/profile" and self.command == "GET":
                 return self.respond(200, {"role": "merchant" if scope else "operator", "site_id": scope})
+            if path == "/admin/advertiser-card" and self.command == "GET":
+                mid = query.get("mid", [""])[0]
+                network_id = query.get("network_id", [""])[0]
+                profile = read_advertiser_profile(CATALOG, mid, network_id, include_contact=not bool(scope))
+                if not profile:
+                    source = ROOT.parent / "rakuten_catalog/data/advertisers.csv"
+                    directory_entry = rakuten_directory(source, CATALOG).get(mid)
+                    if directory_entry:
+                        profile = {"merchant_id": mid, "network_id": directory_entry.get("network_id", network_id),
+                                   "name": directory_entry.get("name", f"MID {mid}"),
+                                   "url": directory_entry.get("website", ""), "logo_url": directory_entry.get("logo_url", ""),
+                                   "description": directory_entry.get("description", ""),
+                                   "ships_to": directory_entry.get("ships_to", ""),
+                                   "product_feed": str(directory_entry.get("feed_offered", "")).lower(),
+                                   "source_note": "Some source fields are available; no complete cached profile was found."}
+                if not profile and re.fullmatch(r"[0-9]{1,20}", mid):
+                    shared = db.execute("SELECT partners FROM rakuten_workspaces WHERE site_id='local-demo'").fetchone()
+                    if shared:
+                        _, shared_partners = unpack_relationships(json.loads(shared["partners"]))
+                        relationship = shared_partners.get(mid)
+                        if relationship:
+                            profile = {"merchant_id": mid, "network_id": network_id,
+                                       "name": relationship.get("name") or f"MID {mid}", "url": "", "logo_url": "",
+                                       "description": "Rakuten partnership record. The advertiser directory has no profile data for this partner yet.",
+                                       "ships_to": "", "product_feed": "", "source_note": "Partnership record only."}
+                if not profile:
+                    return self.respond(404, {"error": "Advertiser profile is not available in the cached catalog."})
+                return self.respond(200, {"profile": profile, "contacts_visible": not bool(scope)})
             if path in ("/admin/store-mode", "/admin/delete-store") and self.command == "POST":
                 if scope or self.headers.get("Origin") != self.server.base:
                     return self.respond(403, {"error": "Operator access from the BuyGet console is required."})
@@ -1405,7 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
                                           "sftp_configured": path is not None, "feeds": feed_dates(path),
                                           "shared_feeds": shared_feeds,
                                           "connected_feeds": connected,
-                                          "directory": rakuten_directory(source)})
+                                          "directory": rakuten_directory(source, CATALOG)})
             if path == "/admin/operator-password" and self.command == "POST":
                 if scope or self.headers.get("Origin") != self.server.base:
                     return self.respond(403, {"error": "Operator access required"})
@@ -1583,20 +1611,40 @@ class Handler(BaseHTTPRequestHandler):
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
                 with closing(sqlite3.connect(CATALOG.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as catalog:
+                    catalog.row_factory = sqlite3.Row
                     rows = catalog.execute("""
-                        SELECT p.network, p.merchant_id, p.name, p.advertiser_status, p.category,
+                        SELECT p.network, p.merchant_id, p.network_id, p.name, p.advertiser_status, p.category,
                             (EXISTS (SELECT 1 FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind='product')
-                             OR (p.network='rakuten' AND EXISTS (SELECT 1 FROM products r WHERE r.mid=p.merchant_id))),
-                            (SELECT COUNT(*) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind='product'),
-                            (SELECT MAX(source_updated_at) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind='product'),
-                            (SELECT COUNT(*) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind IN ('text','banner')),
-                            (SELECT MAX(updated_at) FROM products r WHERE p.network='rakuten' AND r.mid=p.merchant_id)
+                             OR (p.network='rakuten' AND EXISTS (SELECT 1 FROM products r WHERE r.mid=p.merchant_id))) AS has_products,
+                            (SELECT COUNT(*) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind='product') AS snapshot_rows,
+                            (SELECT MAX(source_updated_at) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind='product') AS snapshot_at,
+                            (SELECT COUNT(*) FROM storefront_items s WHERE s.network=p.network AND s.merchant_id=p.merchant_id AND s.kind IN ('text','banner')) AS creative_count,
+                            (SELECT MAX(updated_at) FROM products r WHERE p.network='rakuten' AND r.mid=p.merchant_id) AS product_search_at
                         FROM active_partners p ORDER BY p.network, p.name COLLATE NOCASE
                     """).fetchall()
-                return self.respond(200, [{"network": network, "id": mid, "name": name, "status": status,
-                                          "category": category, "has_products": bool(products), "snapshot_rows": count, "snapshot_at": snapshot,
-                                          "creative_count": creatives, "product_search_at": product_search_at}
-                                          for network, mid, name, status, category, products, count, snapshot, creatives, product_search_at in rows])
+                directory = rakuten_directory(ROOT.parent / "rakuten_catalog/data/advertisers.csv", CATALOG)
+                result = []
+                for row in rows:
+                    partner = dict(row)
+                    if partner["network"] == "rakuten":
+                        profile = read_advertiser_profile(CATALOG, partner["merchant_id"], partner["network_id"])
+                        fallback = directory.get(partner["merchant_id"], {})
+                        if profile:
+                            partner.update({key: value for key, value in profile.items() if value and key != "merchant_id"})
+                        else:
+                            partner["name"] = fallback.get("name") or partner["name"]
+                            partner["url"] = fallback.get("website", "")
+                            partner["logo_url"] = fallback.get("logo_url", "")
+                            partner["description"] = fallback.get("description", "")
+                            partner["ships_to"] = fallback.get("ships_to", "")
+                    partner["id"] = partner.pop("merchant_id")
+                    partner["has_products"] = bool(partner.pop("has_products"))
+                    partner["snapshot_rows"] = partner.pop("snapshot_rows")
+                    partner["snapshot_at"] = partner.pop("snapshot_at")
+                    partner["creative_count"] = partner.pop("creative_count")
+                    partner["product_search_at"] = partner.pop("product_search_at")
+                    result.append(partner)
+                return self.respond(200, result)
             if path == "/admin/rakuten-history" and self.command == "GET":
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})

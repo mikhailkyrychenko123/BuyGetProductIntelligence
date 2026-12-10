@@ -39,6 +39,14 @@
         <div class="details-grid" id="detailsGrid">
           <div class="empty-details">Выберите рекламодателя, чтобы увидеть доступные сведения.</div>
         </div>
+        <section class="admin-contacts" aria-labelledby="adminContactsTitle">
+          <div class="admin-contacts-head">
+            <div><strong id="adminContactsTitle">Контакты партнёра</strong><small>Видны только после подтверждения админ-доступа токеном Rakuten.</small></div>
+            <button id="unlockContacts" class="button secondary" type="button">Показать контакты</button>
+          </div>
+          <p id="contactMessage" role="status">Контакты скрыты. Введите временный Bearer token в блоке ниже и нажмите «Показать контакты».</p>
+          <div class="details-grid hidden" id="contactDetails"></div>
+        </section>
       </section>
 
       <section class="catalog-card card">

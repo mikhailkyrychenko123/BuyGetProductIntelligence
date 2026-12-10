@@ -10,6 +10,11 @@ let progressTimer = null;
 const boolLabel = (v) => v === "true" ? "Да" : v === "false" ? "Нет" : (v || "—");
 const escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
 const fmt = (n) => Number(n || 0).toLocaleString("ru-RU");
+const categoryLabel = (value) => {
+  if (!value) return "";
+  try { const parsed = JSON.parse(value); if (Array.isArray(parsed)) return parsed.join(", "); } catch { /* Keep plain categories. */ }
+  return value;
+};
 const safeUrl = (s) => { const value=urlFor(s); try { const parsed=new URL(value); return ["http:","https:"].includes(parsed.protocol) ? parsed.href : "#"; } catch { return "#"; } };
 const urlFor = (s) => /^https?:\/\//i.test(s || "") ? s : (s ? `https://${s}` : "");
 
@@ -55,11 +60,14 @@ function renderStore(store) {
   link.textContent = store.url || "Сайт не указан";
   link.href = href || "#";
   const logo = $("logoFrame");
-  logo.innerHTML = store.logo_url ? `<img src="${escapeHtml(store.logo_url)}" alt="Логотип ${escapeHtml(store.name)}" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.innerHTML='<span>R</span>'">` : "<span>R</span>";
+  const logoUrl = safeUrl(store.logo_url);
+  logo.innerHTML = logoUrl !== "#" ? `<img src="${escapeHtml(logoUrl)}" alt="Логотип ${escapeHtml(store.name)}" referrerpolicy="no-referrer" onerror="this.remove();this.parentElement.innerHTML='<span>R</span>'">` : "<span>R</span>";
   const feed = store.product_feed === "true";
   $("storeChips").innerHTML = `<span class="chip ${feed ? "" : "neutral"}">${feed ? "Есть product feed" : "Product feed не отмечен"}</span><span class="chip neutral">MID ${escapeHtml(store.advertiser_id)}</span>`;
   const ships = store.ships_to ? store.ships_to.split("|").join(", ") : "Не указано";
   $("detailsGrid").innerHTML = [
+    detail("Краткое описание", store.description),
+    detail("Категория", categoryLabel(store.category)),
     detail("Сеть", `${store.network_name} (${store.network})`),
     detail("Сайт", store.url, true),
     detail("Страны доставки", ships),
@@ -72,15 +80,64 @@ function renderStore(store) {
     detail("Media optimization report", boolLabel(store.media_opt_report)),
     detail("DSA разрешён", boolLabel(store.dsa)),
     detail("DSA требования", store.dsa_specs),
-    detail("Контакт", store.contact_name),
-    detail("Должность", store.contact_job_title),
-    detail("Email", store.contact_email, false),
-    detail("Телефон", store.contact_phone),
-    detail("Страна контакта", store.contact_country),
   ].join("");
+  $("contactDetails").classList.add("hidden");
+  $("contactDetails").replaceChildren();
+  $("contactMessage").textContent = "Проверяю админ-доступ…";
+  loadAdminContacts();
   productOffset = 0;
   refreshSelectedStore();
   loadProducts();
+}
+
+async function loadAdminContacts() {
+  const panel = $("contactDetails");
+  if (!currentStore) return;
+  try {
+    const result = await api("/api/admin/contacts", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({network: "rakuten", network_id: currentStore.network, mid: currentStore.advertiser_id}),
+    });
+    const contacts = result.contacts;
+    if (!contacts || !Object.values(contacts).some(Boolean)) {
+      panel.classList.add("hidden");
+      $("contactMessage").textContent = "Для этого рекламодателя контактные данные в API не указаны.";
+      return;
+    }
+    panel.innerHTML = [
+      detail("Контакт", contacts.contact_name),
+      detail("Должность", contacts.contact_job_title),
+      detail("Email", contacts.contact_email),
+      detail("Телефон", contacts.contact_phone),
+      detail("Страна контакта", contacts.contact_country),
+    ].join("");
+    panel.classList.remove("hidden");
+    $("contactMessage").textContent = "Админ-доступ подтверждён. Данные контакта доступны в течение часа.";
+  } catch (error) {
+    panel.classList.add("hidden");
+    $("contactMessage").textContent = "Контакты скрыты. Нажмите «Показать контакты» и подтвердите доступ токеном Rakuten.";
+  }
+}
+
+async function unlockContacts() {
+  const token = $("apiToken").value.trim();
+  if (!token) {
+    $("contactMessage").textContent = "Сначала вставьте временный Bearer token в блоке Product Search ниже.";
+    $("apiToken").focus();
+    return;
+  }
+  const button = $("unlockContacts");
+  button.disabled = true;
+  $("contactMessage").textContent = "Проверяю Rakuten token…";
+  try {
+    await api("/api/partners", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token})});
+    $("apiToken").value = "";
+    await loadAdminContacts();
+  } catch (error) {
+    $("contactMessage").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function refreshSelectedStore() {
@@ -202,6 +259,7 @@ async function init() {
 $("storeSearch").addEventListener("input", (event) => { renderSelect(event.target.value); const selected=visibleStores.find(s=>s.advertiser_id===$("storeSelect").value); if(selected) renderStore(selected); });
 $("storeSelect").addEventListener("change", () => renderStore(allStores.find((s) => s.advertiser_id === $("storeSelect").value)));
 $("syncStore").addEventListener("click", () => currentStore && startSync(currentStore.advertiser_id, true));
+$("unlockContacts").addEventListener("click", unlockContacts);
 $("syncAll").addEventListener("click", () => startSync("", false));
 $("refreshAll").addEventListener("click", () => startSync("", true));
 $("stopSync").addEventListener("click", async () => { try { await api("/api/sync/stop", {method:"POST"}); } catch(e) { $("productHint").textContent=e.message; } });
