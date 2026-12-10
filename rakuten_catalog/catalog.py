@@ -157,8 +157,10 @@ def profile_description(row):
 def sync_advertiser_profiles(db, csv_path=None):
     """Import public advertiser metadata and keep contact data in a separate table."""
     root = Path(__file__).resolve().parent / "data"
-    path = Path(csv_path) if csv_path else root / "advertisers.private-source.csv"
-    if not path.is_file():
+    path = Path(csv_path) if csv_path else root / "advertisers.public-profiles.csv"
+    if not path.is_file() and not csv_path:
+        path = root / "advertisers.private-source.csv"
+    if not path.is_file() and not csv_path:
         path = root / "advertisers.csv"
     if not path.is_file():
         return 0
@@ -202,8 +204,19 @@ def sync_advertiser_profiles(db, csv_path=None):
                   values["ships_to"], values["product_feed"], values["premium_advertiser"], values["dsa"],
                   values["dsa_specs"], values["media_opt_report"], values["cross_device_tracking"],
                   values["deep_links"], values["itp_compliant"]))
-            contacts = {key: " ".join((row.get(key) or "").split()) for key in contact_fields}
-            if any(contacts.values()):
+            count += 1
+    contact_path = root / "advertisers.private-source.csv"
+    if contact_path.is_file():
+        with contact_path.open("r", encoding="utf-8-sig", newline="") as stream:
+            contact_rows = csv.DictReader(stream)
+            for row in contact_rows:
+                network_id = (row.get("network") or "").strip()
+                mid = (row.get("advertiser_id") or "").strip()
+                if not network_id.isascii() or not network_id.isdecimal() or not mid.isascii() or not mid.isdecimal():
+                    continue
+                contacts = {key: " ".join((row.get(key) or "").split()) for key in contact_fields}
+                if not any(contacts.values()):
+                    continue
                 db.execute("""
                     INSERT INTO advertiser_contacts
                     (network, merchant_id, network_id, contact_name, contact_job_title, contact_email, contact_phone, contact_country)
@@ -213,7 +226,6 @@ def sync_advertiser_profiles(db, csv_path=None):
                         contact_email=excluded.contact_email, contact_phone=excluded.contact_phone,
                         contact_country=excluded.contact_country
                 """, (network, mid, network_id, *(contacts[key] for key in contact_fields)))
-            count += 1
     return count
 
 
