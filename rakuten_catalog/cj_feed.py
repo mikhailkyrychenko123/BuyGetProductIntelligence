@@ -45,8 +45,12 @@ def query(token, graphql):
             pass
         body = re.sub(r"\s+", " ", body)
         raise ValueError(f"CJ API HTTP {error.code}: {body[:400] or error.reason}") from None
-    if result.get("errors") or not result.get("data"):
-        raise ValueError("CJ rejected the query. Check token access, Company ID, feed and PID.")
+    if result.get("errors"):
+        messages = [item.get("message", "") for item in result["errors"] if isinstance(item, dict)]
+        detail = "; ".join(message for message in messages if message)
+        raise ValueError(f"CJ rejected the query: {detail[:400] or 'GraphQL returned errors.'}")
+    if not result.get("data"):
+        raise ValueError("CJ returned no data. Check token access, Company ID, feed and PID.")
     return result["data"]
 
 
