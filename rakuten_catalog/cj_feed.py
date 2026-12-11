@@ -62,7 +62,7 @@ def fetch_products(token, company, advertiser, ad, pid):
     items = {}
     while expected is None or offset <= expected:
         page = query(token, f'''{{ shoppingProducts(companyId: "{company}", adIds: ["{ad}"],
-          partnerIds: ["{advertiser}"], partnerStatus: joined, limit: 500, offset: {offset}) {{
+          partnerIds: ["{advertiser}"], partnerStatus: JOINED, limit: 500, offset: {offset}) {{
           totalCount resultList {{
             id advertiserId title brand productType googleProductCategory {{ name }} imageLink description
             price {{ amount currency }} linkCode(pid: "{pid}") {{ clickUrl }}
@@ -94,7 +94,7 @@ def fetch_large_products(token, company, advertiser, ad, pid):
     while True:
         page_arg = f", page: {json.dumps(page_token)}" if page_token else ""
         page = query(token, f'''{{ products(companyId: "{company}", adIds: ["{ad}"],
-          partnerIds: ["{advertiser}"], partnerStatus: joined, limit: 10000{page_arg}) {{
+          partnerIds: ["{advertiser}"], partnerStatus: JOINED, limit: 10000{page_arg}) {{
           totalCount nextPage resultList {{
             id advertiserId title brand imageLink description price {{ amount currency }}
             ... on Shopping {{ productType googleProductCategory {{ name }} }}
