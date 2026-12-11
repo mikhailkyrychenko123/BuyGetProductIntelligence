@@ -8,7 +8,7 @@ import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 try:  # Also importable by the BuyGet operator API as a namespace package.
@@ -30,8 +30,21 @@ def query(token, graphql):
     request = Request(ENDPOINT, data=graphql.encode(), method="POST", headers={
         "Authorization": "Bearer " + token, "Content-Type": "text/plain", "Accept": "application/json",
     })
-    with urlopen(request, timeout=45) as response:
-        result = json.load(response)
+    try:
+        with urlopen(request, timeout=45) as response:
+            result = json.load(response)
+    except HTTPError as error:
+        # CJ returns the actionable GraphQL validation message in the response
+        # body, while the status line alone only says "400 Bad Request".
+        body = error.read(4096).decode("utf-8", errors="replace").strip()
+        try:
+            payload = json.loads(body)
+            messages = [item.get("message", "") for item in payload.get("errors", [])]
+            body = "; ".join(message for message in messages if message) or body
+        except (TypeError, ValueError):
+            pass
+        body = re.sub(r"\s+", " ", body)
+        raise ValueError(f"CJ API HTTP {error.code}: {body[:400] or error.reason}") from None
     if result.get("errors") or not result.get("data"):
         raise ValueError("CJ rejected the query. Check token access, Company ID, feed and PID.")
     return result["data"]
