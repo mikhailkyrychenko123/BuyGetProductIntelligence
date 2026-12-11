@@ -84,11 +84,14 @@ def init_catalog(db):
             ships_to TEXT NOT NULL DEFAULT '', product_feed TEXT NOT NULL DEFAULT '', premium_advertiser TEXT NOT NULL DEFAULT '',
             dsa TEXT NOT NULL DEFAULT '', dsa_specs TEXT NOT NULL DEFAULT '', media_opt_report TEXT NOT NULL DEFAULT '',
             cross_device_tracking TEXT NOT NULL DEFAULT '', deep_links TEXT NOT NULL DEFAULT '', itp_compliant TEXT NOT NULL DEFAULT '',
+            profile_data TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (network, network_id, merchant_id)
         )
     """)
     if "network_id" not in {row[1] for row in db.execute("PRAGMA table_info(advertiser_profiles)")}:
         db.execute("ALTER TABLE advertiser_profiles ADD COLUMN network_id TEXT NOT NULL DEFAULT ''")
+    if "profile_data" not in {row[1] for row in db.execute("PRAGMA table_info(advertiser_profiles)")}:
+        db.execute("ALTER TABLE advertiser_profiles ADD COLUMN profile_data TEXT NOT NULL DEFAULT ''")
     db.execute("""
         CREATE TABLE IF NOT EXISTS advertiser_contacts (
             network TEXT NOT NULL, merchant_id TEXT NOT NULL, contact_name TEXT NOT NULL DEFAULT '',
@@ -238,7 +241,10 @@ def backfill_partner_profiles(db):
     """)}
     for mid, network_id in partners:
         profile = db.execute("""
-            SELECT * FROM advertiser_profiles WHERE network='rakuten' AND merchant_id=?
+            SELECT network_id, name, url, logo_url, description, ships_to, product_feed,
+                   premium_advertiser, dsa, dsa_specs, media_opt_report, cross_device_tracking,
+                   deep_links, itp_compliant
+            FROM advertiser_profiles WHERE network='rakuten' AND merchant_id=?
                 AND (?='' OR network_id=?) ORDER BY network_id LIMIT 1
         """, (mid, network_id, network_id)).fetchone()
         if not profile:
@@ -246,15 +252,12 @@ def backfill_partner_profiles(db):
         db.execute("""
             INSERT INTO active_partners (network, merchant_id, network_id, name, category, advertiser_status)
             VALUES ('rakuten', ?, ?, ?, '', 'unverified') ON CONFLICT(network, merchant_id) DO NOTHING
-        """, (mid, profile["network_id"], profile["name"]))
+        """, (mid, profile[0], profile[1]))
         db.execute("""
             UPDATE active_partners SET name=?, network_id=?, url=?, logo_url=?, description=?, ships_to=?, product_feed=?,
                 premium_advertiser=?, dsa=?, dsa_specs=?, media_opt_report=?, cross_device_tracking=?, deep_links=?, itp_compliant=?
             WHERE network='rakuten' AND merchant_id=?
-        """, (profile["name"], profile["network_id"], profile["url"], profile["logo_url"], profile["description"], profile["ships_to"],
-              profile["product_feed"], profile["premium_advertiser"], profile["dsa"], profile["dsa_specs"],
-              profile["media_opt_report"], profile["cross_device_tracking"], profile["deep_links"],
-              profile["itp_compliant"], mid))
+        """, (*profile, mid))
 
 
 def import_text_feed(db, path, *, skip_current=False):

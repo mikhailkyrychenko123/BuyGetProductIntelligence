@@ -1231,6 +1231,25 @@ function appendProfileField(container, label, value, link = false) {
   container.append(row);
 }
 
+function appendCJSourceData(container, data = {}) {
+  appendProfileField(container, "Relationship", data.relationship_status);
+  appendProfileField(container, "CJ account status", data.account_status);
+  appendProfileField(container, "7-day EPC", data.seven_day_epc);
+  appendProfileField(container, "3-month EPC", data.three_month_epc);
+  appendProfileField(container, "Website language", data.language);
+  appendProfileField(container, "Network rank", data.network_rank);
+  appendProfileField(container, "Mobile supported", advertiserFlag(data.mobile_supported));
+  appendProfileField(container, "Mobile tracking certified", advertiserFlag(data.mobile_tracking_certified));
+  appendProfileField(container, "Cookieless tracking", advertiserFlag(data.cookieless_tracking_enabled));
+  appendProfileField(container, "Performance incentives", advertiserFlag(data.performance_incentives));
+  for (const action of data.actions || []) {
+    const commissions = (action.commission || []).map((entry) =>
+      [entry.type === "itemlist" ? entry.name : "Default", entry.value].filter(Boolean).join(": ")).filter(Boolean);
+    appendProfileField(container, `Commission · ${action.name || action.type || "Action"}`, commissions.join("; "));
+  }
+  appendProfileField(container, "CJ link types", (data.link_types || []).join(", "));
+}
+
 function advertiserFlag(value) {
   if (value === undefined || value === null || value === "") return "";
   const normalized = String(value).trim().toLowerCase();
@@ -1249,7 +1268,7 @@ async function openAdvertiserCard(row) {
   content.append(loading);
   dialog.showModal();
   try {
-    const query = new URLSearchParams({mid: row.mid});
+    const query = new URLSearchParams({mid: row.mid, network: row.network || "rakuten"});
     if (row.networkId) query.set("network_id", row.networkId);
     const {profile, contacts_visible: contactsVisible} = await admin(`advertiser-card?${query}`);
     content.replaceChildren();
@@ -1262,8 +1281,8 @@ async function openAdvertiserCard(row) {
       logo.addEventListener("error", () => logo.remove(), {once: true});
       content.append(logo);
     }
-    appendProfileField(content, "MID", profile.merchant_id);
-    appendProfileField(content, "Rakuten network", profile.network_id);
+    appendProfileField(content, profile.network === "cj" ? "CJ advertiser CID" : "MID", profile.merchant_id);
+    appendProfileField(content, profile.network === "cj" ? "Network" : "Rakuten network", profile.network === "cj" ? "CJ" : profile.network_id);
     appendProfileField(content, "Program summary", profile.description || "No description provided in the source data.");
     appendProfileField(content, "Data coverage", profile.source_note);
     appendProfileField(content, "Store website", profile.url);
@@ -1276,6 +1295,7 @@ async function openAdvertiserCard(row) {
     appendProfileField(content, "Cross-device tracking", profile.cross_device_tracking);
     appendProfileField(content, "Deep links", profile.deep_links);
     appendProfileField(content, "ITP compliant", profile.itp_compliant);
+    if (profile.network === "cj") appendCJSourceData(content, profile.source_data);
     if (contactsVisible && profile.contact && Object.values(profile.contact).some(Boolean)) {
       const heading = document.createElement("h4");
       heading.textContent = "Administrator-only contact details";
@@ -1366,6 +1386,7 @@ async function loadPartnerCatalogs() {
   try {
     partnerCatalogs = await admin("partners");
     renderPartnerPicker();
+    const network = byId("catalogNetwork").value;
     const select = byId("catalogCategory");
     const category = select.value;
     const categories = [...new Set(partnerCatalogs.flatMap((partner) => partnerCategories(partner.category)))].sort();
@@ -1377,6 +1398,12 @@ async function loadPartnerCatalogs() {
     mid.replaceChildren(...partnerCatalogs.filter((partner) => partner.network === "rakuten" && partner.status === "active")
       .map((partner) => new Option(partner.name, partner.id)));
     if ([...mid.options].some((option) => option.value === selected)) mid.value = selected;
+    const advertiser = byId("cjFeedForm").elements.namedItem("advertiser");
+    const selectedAdvertiser = advertiser.value;
+    advertiser.replaceChildren(...partnerCatalogs.filter((partner) => partner.network === "cj" && ["active", "joined"].includes(partner.status))
+      .map((partner) => new Option(`${partner.name} · CID ${partner.id}`, partner.id)));
+    if ([...advertiser.options].some((option) => option.value === selectedAdvertiser)) advertiser.value = selectedAdvertiser;
+    byId("catalogNetwork").value = network;
   } catch {
     byId("partnerPicker").textContent = "Partner catalog unavailable.";
     byId("catalogSummary").textContent = "Partner catalog unavailable.";
@@ -1400,8 +1427,10 @@ function partnerCategories(category) {
 }
 
 function renderCatalogSummary() {
+  const network = byId("catalogNetwork").value;
   const category = byId("catalogCategory").value;
-  const catalogs = partnerCatalogs.filter((partner) => !category || partnerCategories(partner.category).includes(category));
+  const catalogs = partnerCatalogs.filter((partner) => (!network || partner.network === network)
+    && (!category || partnerCategories(partner.category).includes(category)));
   const summary = table(
     ["Partner", "Network", "Status", "Snapshot products", "Full snapshot", "Product Search", "Text and banners"],
     catalogs.map((partner) => [
@@ -1442,12 +1471,8 @@ async function loadCatalogPartnerProfile(partner) {
   const loading = document.createElement("p");
   loading.textContent = "Loading partner profile…";
   panel.append(loading);
-  if (partner.network !== "rakuten") {
-    loading.textContent = "A cached advertiser profile is not available for this network.";
-    return;
-  }
   try {
-    const query = new URLSearchParams({mid: partner.id});
+    const query = new URLSearchParams({mid: partner.id, network: partner.network || "rakuten"});
     if (partner.network_id) query.set("network_id", partner.network_id);
     const {profile, contacts_visible: contactsVisible} = await admin(`advertiser-card?${query}`);
     if (request !== catalogPartnerProfileRequest || catalogPartner !== partner) return;
@@ -1476,8 +1501,9 @@ async function loadCatalogPartnerProfile(partner) {
     panel.append(heading);
     const fields = document.createElement("div");
     fields.className = "catalog-partner-profile-fields";
-    appendProfileField(fields, "MID", profile.merchant_id);
-    appendProfileField(fields, "Category", partner.category);
+    appendProfileField(fields, profile.network === "cj" ? "CJ advertiser CID" : "MID", profile.merchant_id);
+    appendProfileField(fields, "Network", profile.network === "cj" ? "CJ" : "Rakuten");
+    appendProfileField(fields, "Category", partner.category || `${profile.source_data?.category_parent || ""} ${profile.source_data?.category_child || ""}`.trim());
     appendProfileField(fields, "Program website", profile.url, true);
     appendProfileField(fields, "Ships to", profile.ships_to);
     appendProfileField(fields, "Product feed", advertiserFlag(profile.product_feed));
@@ -1485,9 +1511,12 @@ async function loadCatalogPartnerProfile(partner) {
     appendProfileField(fields, "Deep links", advertiserFlag(profile.deep_links));
     appendProfileField(fields, "Cross-device tracking", advertiserFlag(profile.cross_device_tracking));
     appendProfileField(fields, "ITP compliant", advertiserFlag(profile.itp_compliant));
-    appendProfileField(fields, "Media optimization report", advertiserFlag(profile.media_opt_report));
-    appendProfileField(fields, "DSA", advertiserFlag(profile.dsa));
-    appendProfileField(fields, "DSA specifications", profile.dsa_specs);
+    if (profile.network === "cj") appendCJSourceData(fields, profile.source_data);
+    else {
+      appendProfileField(fields, "Media optimization report", advertiserFlag(profile.media_opt_report));
+      appendProfileField(fields, "DSA", advertiserFlag(profile.dsa));
+      appendProfileField(fields, "DSA specifications", profile.dsa_specs);
+    }
     panel.append(fields);
     if (!profile.logo_url) {
       const note = document.createElement("p");
@@ -1891,6 +1920,107 @@ for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => showView(button.dataset.view));
 }
 byId("catalogCategory").addEventListener("change", renderCatalogSummary);
+byId("catalogNetwork").addEventListener("change", renderCatalogSummary);
+
+let cjDiscoveredFeeds = [];
+function clearCJFeeds() {
+  cjDiscoveredFeeds = [];
+  byId("cjFeedList").replaceChildren();
+  byId("importCJFeeds").disabled = true;
+  byId("cjFeedStatus").textContent = "";
+}
+function renderCJFeeds() {
+  const list = byId("cjFeedList");
+  list.replaceChildren();
+  if (!cjDiscoveredFeeds.length) {
+    list.textContent = "No feeds found for this advertiser.";
+    byId("importCJFeeds").disabled = true;
+    return;
+  }
+  const note = document.createElement("p");
+  note.textContent = "Select up to 10 feeds for each import.";
+  list.append(note);
+  for (const feed of cjDiscoveredFeeds) {
+    const label = document.createElement("label");
+    label.className = "check";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.name = "feed_ids";
+    checkbox.value = String(feed.adId);
+    checkbox.addEventListener("change", () => {
+      const selected = list.querySelectorAll('input[name="feed_ids"]:checked').length;
+      if (selected > 10) {
+        checkbox.checked = false;
+        byId("cjFeedStatus").textContent = "Select no more than 10 feeds per import.";
+        return;
+      }
+      byId("cjFeedStatus").textContent = "";
+      byId("importCJFeeds").disabled = selected === 0;
+    });
+    const details = [feed.feedName || `Feed ${feed.adId}`, `${Number(feed.productCount || 0).toLocaleString()} products`,
+      feed.currency, feed.advertiserCountry, feed.lastUpdated ? new Date(feed.lastUpdated).toLocaleDateString() : ""]
+      .filter(Boolean).join(" · ");
+    label.append(checkbox, document.createTextNode(details));
+    list.append(label);
+  }
+  byId("importCJFeeds").disabled = true;
+}
+byId("discoverCJFeeds").addEventListener("click", async () => {
+  const form = byId("cjFeedForm");
+  if (!form.reportValidity()) return;
+  const values = Object.fromEntries(new FormData(form));
+  const status = byId("cjFeedStatus");
+  const button = byId("discoverCJFeeds");
+  button.disabled = true;
+  byId("importCJFeeds").disabled = true;
+  status.textContent = "Checking CJ feeds…";
+  try {
+    const result = await admin("cj-feeds", {action: "discover", ...values});
+    cjDiscoveredFeeds = result.feeds || [];
+    renderCJFeeds();
+    status.textContent = cjDiscoveredFeeds.length
+      ? `Found ${cjDiscoveredFeeds.length} feeds for ${values.advertiser}.`
+      : "CJ returned no Shopping feeds for this advertiser.";
+  } catch (error) {
+    cjDiscoveredFeeds = [];
+    renderCJFeeds();
+    status.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+for (const name of ["company", "advertiser", "pid"]) {
+  byId("cjFeedForm").elements.namedItem(name).addEventListener("change", clearCJFeeds);
+}
+byId("cjFeedForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const values = Object.fromEntries(new FormData(form));
+  const feed_ids = [...form.querySelectorAll('input[name="feed_ids"]:checked')].map((input) => input.value);
+  const status = byId("cjFeedStatus");
+  const button = byId("importCJFeeds");
+  if (!feed_ids.length || feed_ids.length > 10) {
+    status.textContent = "Select between 1 and 10 feeds.";
+    return;
+  }
+  button.disabled = true;
+  byId("discoverCJFeeds").disabled = true;
+  status.textContent = "Importing selected CJ feeds…";
+  try {
+    const result = await admin("cj-feeds", {action: "import", ...values, feed_ids});
+    const rows = result.results || [];
+    const imported = rows.filter((row) => row.status === "imported");
+    const failed = rows.filter((row) => row.status !== "imported");
+    status.textContent = [
+      imported.length ? `Imported ${imported.reduce((sum, row) => sum + row.products, 0).toLocaleString()} products from ${imported.length} feeds.` : "No CJ feeds were imported.",
+      ...failed.map((row) => `${row.name || row.feed_id}: ${row.error || "Import failed."}`),
+    ].join(" ");
+    if (imported.length) await loadPartnerCatalogs();
+  } catch (error) { status.textContent = error.message; }
+  finally {
+    button.disabled = false;
+    byId("discoverCJFeeds").disabled = false;
+    form.elements.namedItem("token").value = "";
+  }
+});
 function historyValue(raw, kind) {
   if (!raw) return "—";
   if (kind !== "price") return raw;

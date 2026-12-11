@@ -11,7 +11,10 @@ from datetime import datetime, timezone
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
-from catalog import catalog_price, init_catalog
+try:  # Also importable by the BuyGet operator API as a namespace package.
+    from .catalog import catalog_price, init_catalog, original_url
+except ImportError:  # Direct execution from this folder.
+    from catalog import catalog_price, init_catalog, original_url
 
 
 ENDPOINT = "https://ads.api.cj.com/query"
@@ -36,7 +39,7 @@ def query(token, graphql):
 
 def discover(token, company, advertiser):
     return query(token, f'''{{ shoppingProductFeeds(companyId: "{company}", partnerIds: ["{advertiser}"]) {{
-        totalCount resultList {{ adId advertiserId advertiserName feedName productCount currency lastUpdated }}
+        totalCount resultList {{ adId advertiserId advertiserName feedName productCount advertiserCountry currency lastUpdated }}
     }} }}''')["shoppingProductFeeds"]["resultList"]
 
 
@@ -48,12 +51,13 @@ def fetch_products(token, company, advertiser, ad, pid):
         page = query(token, f'''{{ shoppingProducts(companyId: "{company}", adIds: ["{ad}"],
           partnerIds: ["{advertiser}"], partnerStatus: joined, limit: 500, offset: {offset}) {{
           totalCount resultList {{
-            id advertiserId title description price {{ amount currency }} linkCode(pid: "{pid}") {{ clickUrl }}
+            id advertiserId title brand productType googleProductCategory {{ name }} imageLink description
+            price {{ amount currency }} linkCode(pid: "{pid}") {{ clickUrl }}
           }}
         }} }}''')["shoppingProducts"]
         total = int(page["totalCount"])
         if total > 10000:
-            raise ValueError("This feed needs CJ cursor pagination or the full-feed subscription.")
+            return fetch_large_products(token, company, advertiser, ad, pid)
         if expected is not None and total != expected:
             raise ValueError("The CJ feed changed during pagination. Retry the import.")
         expected = total
@@ -69,6 +73,41 @@ def fetch_products(token, company, advertiser, ad, pid):
     return items
 
 
+def fetch_large_products(token, company, advertiser, ad, pid):
+    """Use CJ's nextPage cursor for feeds above the 10,000 offset limit."""
+    page_token = None
+    expected = None
+    items = {}
+    while True:
+        page_arg = f", page: {json.dumps(page_token)}" if page_token else ""
+        page = query(token, f'''{{ products(companyId: "{company}", adIds: ["{ad}"],
+          partnerIds: ["{advertiser}"], partnerStatus: joined, limit: 10000{page_arg}) {{
+          totalCount nextPage resultList {{
+            id advertiserId title brand imageLink description price {{ amount currency }}
+            ... on Shopping {{ productType googleProductCategory {{ name }} }}
+            linkCode(pid: "{pid}") {{ clickUrl }}
+          }}
+        }} }}''')["products"]
+        total = int(page["totalCount"])
+        if expected is not None and total != expected:
+            raise ValueError("The CJ feed changed during pagination. Retry the import.")
+        expected = total
+        batch = page["resultList"]
+        if not batch and len(items) < total:
+            raise ValueError("CJ returned an incomplete page. Retry the import.")
+        for item in batch:
+            key = str(item["id"])
+            if str(item["advertiserId"]) != advertiser or key in items:
+                raise ValueError("CJ returned an unexpected or duplicate product. Retry the import.")
+            items[key] = item
+        page_token = page.get("nextPage")
+        if not page_token:
+            break
+    if expected is not None and len(items) != expected:
+        raise ValueError("CJ returned an incomplete product feed. Retry the import.")
+    return items
+
+
 def save_feed(path, feed, products, pid):
     advertiser = str(feed["advertiserId"])
     source = "cj-feed-" + str(feed["adId"])
@@ -80,24 +119,54 @@ def save_feed(path, feed, products, pid):
                             rf"/click-{pid}-[0-9]+(?:\?[^\s#]*)?", url, flags=re.ASCII):
             continue
         price = item.get("price") or {}
-        rows.append((advertiser, source, key, item["title"], url, catalog_price(str(price.get("amount", ""))),
+        image = original_url(item.get("imageLink") or "")
+        category = item.get("productType") or []
+        if isinstance(category, str):
+            category = [category]
+        google_category = (item.get("googleProductCategory") or {}).get("name") or ""
+        category = " · ".join(str(value) for value in category if value) or google_category
+        rows.append((advertiser, source, key, item["title"], category[:500], url, image,
+                     catalog_price(str(price.get("amount", ""))),
                      price.get("currency") or "", timestamp))
-        details.append((advertiser, source, key, item.get("description") or ""))
+        details.append((advertiser, source, key, (item.get("brand") or "")[:200], (item.get("description") or "")[:5000]))
     if not rows:
         raise ValueError("CJ returned no usable tracked product links. The existing snapshot was kept.")
     with closing(sqlite3.connect(path, timeout=30)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         init_catalog(db)
-        db.execute("""INSERT INTO active_partners(network, merchant_id, name, category)
-            VALUES ('cj', ?, ?, 'Shopping') ON CONFLICT(network, merchant_id) DO UPDATE SET name=excluded.name""",
+        db.execute("""INSERT INTO active_partners(network, merchant_id, name, category, advertiser_status)
+            VALUES ('cj', ?, ?, 'Shopping', 'active') ON CONFLICT(network, merchant_id) DO UPDATE SET
+            name=excluded.name, advertiser_status='active'""",
                    (advertiser, feed["advertiserName"]))
         for table in ("storefront_items", "catalog_product_details"):
             db.execute(f"DELETE FROM {table} WHERE network='cj' AND merchant_id=? AND source=?", (advertiser, source))
         db.executemany("""INSERT INTO storefront_items(network, merchant_id, source, kind, item_id, title,
-            affiliate_url, price, currency, source_updated_at) VALUES ('cj', ?, ?, 'product', ?, ?, ?, ?, ?, ?)""", rows)
+            category, affiliate_url, image_url, price, currency, source_updated_at)
+            VALUES ('cj', ?, ?, 'product', ?, ?, ?, ?, ?, ?, ?, ?)""", rows)
         db.executemany("""INSERT INTO catalog_product_details(network, merchant_id, source, item_id, brand, description)
-            VALUES ('cj', ?, ?, ?, '', ?)""", details)
+            VALUES ('cj', ?, ?, ?, ?, ?)""", details)
     return len(rows)
+
+
+def import_selected(path, token, company, advertiser, feed_ids, pid):
+    """Import selected Shopping feed snapshots, keeping each completed feed atomic."""
+    available = {str(row["adId"]): row for row in discover(token, company, advertiser)}
+    results = []
+    for feed_id in feed_ids:
+        feed = available.get(feed_id)
+        if not feed or str(feed.get("advertiserId")) != advertiser:
+            results.append({"feed_id": feed_id, "status": "failed", "error": "Feed not found for this advertiser."})
+            continue
+        try:
+            products = fetch_products(token, company, advertiser, feed_id, pid)
+            saved = save_feed(path, feed, products, pid)
+            results.append({"feed_id": feed_id, "name": feed.get("feedName", ""),
+                            "status": "imported", "products": saved, "received": len(products)})
+        except Exception as error:
+            detail = str(error).replace(token, "[REDACTED]")[:500]
+            results.append({"feed_id": feed_id, "name": feed.get("feedName", ""),
+                            "status": "failed", "error": detail or "CJ feed import failed."})
+    return results
 
 
 def main():

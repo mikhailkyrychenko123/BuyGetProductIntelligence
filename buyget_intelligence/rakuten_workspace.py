@@ -124,19 +124,20 @@ def directory(path, catalog_path=None):
         return result
 
 
-def advertiser_profile(catalog_path, mid, network_id="", include_contact=False):
+def advertiser_profile(catalog_path, mid, network_id="", include_contact=False, network="rakuten"):
     """Read a cached advertiser card; contact data is opt-in for operator callers only."""
-    if not Path(catalog_path).is_file() or not re.fullmatch(r"[0-9]{1,20}", str(mid)):
+    if (not Path(catalog_path).is_file() or not re.fullmatch(r"[0-9]{1,20}", str(mid))
+            or network not in ("rakuten", "cj")):
         return None
     try:
         uri = Path(catalog_path).resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             db.row_factory = sqlite3.Row
-            query = """SELECT network_id, merchant_id, name, url, logo_url, description, ships_to,
+            query = """SELECT network, network_id, merchant_id, name, url, logo_url, description, ships_to,
                               product_feed, premium_advertiser, dsa, dsa_specs, media_opt_report,
-                              cross_device_tracking, deep_links, itp_compliant
-                       FROM advertiser_profiles WHERE network='rakuten' AND merchant_id=?"""
-            args = [str(mid)]
+                              cross_device_tracking, deep_links, itp_compliant, profile_data
+                       FROM advertiser_profiles WHERE network=? AND merchant_id=?"""
+            args = [str(network), str(mid)]
             if network_id:
                 query += " AND network_id=?"
                 args.append(str(network_id))
@@ -145,12 +146,16 @@ def advertiser_profile(catalog_path, mid, network_id="", include_contact=False):
             if not row:
                 return None
             profile = dict(row)
+            try:
+                profile["source_data"] = json.loads(profile.pop("profile_data", "") or "{}")
+            except (TypeError, ValueError):
+                profile["source_data"] = {}
             if include_contact:
                 contact = db.execute("""SELECT contact_name, contact_job_title, contact_email,
                                               contact_phone, contact_country
-                                       FROM advertiser_contacts WHERE network='rakuten'
+                                       FROM advertiser_contacts WHERE network=?
                                        AND network_id=? AND merchant_id=?""",
-                                     (profile["network_id"], profile["merchant_id"])).fetchone()
+                                     (str(network), profile["network_id"], profile["merchant_id"])).fetchone()
                 profile["contact"] = dict(contact) if contact else {}
             return profile
     except sqlite3.Error:

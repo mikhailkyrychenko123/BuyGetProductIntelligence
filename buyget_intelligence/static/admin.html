@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BuyGet Intelligence</title>
   <link rel="stylesheet" href="app.css">
-  <script src="console.js?v=20261205-1" defer></script>
+  <script src="console.js?v=20261211-1" defer></script>
   <link rel="stylesheet" href="landing-story.css?v=20261205-5">
   <script src="landing-story.js?v=20261206-1" defer></script>
 </head>
@@ -573,6 +573,7 @@
     <section class="workspace-panel" data-panel="partnerships" hidden>
         <h2>Partner catalog</h2>
         <p>Review imported catalogs and manage Giftcards promotions. Choose the catalogs approved for each store in Store settings.</p>
+        <label class="catalog-filter">Network<select id="catalogNetwork"><option value="">All networks</option><option value="rakuten">Rakuten</option><option value="cj">CJ</option></select></label>
         <label class="catalog-filter">Category<select id="catalogCategory"><option value="">All categories</option></select></label>
         <div id="catalogSummary"></div>
         <section id="partnerItems" aria-labelledby="partnerItemsTitle" hidden>
@@ -604,8 +605,8 @@
           </div>
         </section>
         <details id="partnerRefreshPanel">
-          <summary>Refresh Rakuten data</summary>
-          <p class="field-help">Each refresh runs only when you press its button. Partnerships replaces the saved active advertiser list and reports additions and removals. Product Search updates matching prices and availability; Link Locator updates text links and banners. SFTP imports newer full Product Catalog snapshots.</p>
+          <summary>Refresh partner data</summary>
+          <p class="field-help">Each import runs only when you press its button. Rakuten refreshes use Product Search, Link Locator, Partnerships or SFTP. CJ Shopping feeds use the CJ Product Feed API.</p>
           <form id="partnerRefreshForm">
             <label>Data source<select name="action">
               <option value="products">Product Search · prices and availability</option>
@@ -630,6 +631,20 @@
           </form>
           <p id="sftpSetupStatus" class="field-help"></p>
           <div id="sftpFeedResults"></div>
+          <details id="cjFeedImporter">
+            <summary>Shared CJ Shopping feeds · API</summary>
+            <p>CJ feeds are imported into the shared catalog. The PAT is used only for these requests and is not saved by BuyGet. Enter the Publisher Company CID and a PID belonging to that company.</p>
+            <form id="cjFeedForm" autocomplete="off">
+              <label>Publisher Company CID<input name="company" inputmode="numeric" pattern="[0-9]{1,20}" value="8141839" required></label>
+              <label>CJ advertiser<select name="advertiser" required></select></label>
+              <label>Publisher PID<input name="pid" inputmode="numeric" pattern="[0-9]{1,20}" required></label>
+              <label>CJ Personal Access Token<input name="token" type="password" autocomplete="new-password" spellcheck="false" minlength="10" maxlength="4096" required></label>
+              <button type="button" id="discoverCJFeeds">Find available feeds</button>
+              <div id="cjFeedList" aria-live="polite"></div>
+              <button type="submit" id="importCJFeeds" disabled>Import selected feeds</button>
+            </form>
+            <p id="cjFeedStatus" class="field-help" role="status" aria-live="polite"></p>
+          </details>
         </details>
         <details id="giftPromotions" hidden>
           <summary>Giftcards promotions</summary>

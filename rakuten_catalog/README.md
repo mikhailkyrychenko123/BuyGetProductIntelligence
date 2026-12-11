@@ -19,6 +19,14 @@ python rakuten_catalog/server.py import-feed (Get-ChildItem rakuten_catalog/data
 
 План импорта CJ использует Advertiser Lookup для активных программ, Product Feed GraphQL для товаров и Link Search для рекламных ссылок. Product, Text Link и Banner соответствуют трём уже реализованным разделам витрины. Для остальных типов CJ потребуется отдельное поле исходного типа и проверка способа отображения. Каждый адаптер сохраняет исходный URL сети и возвращает данные через тот же интерфейс витрины.
 
+Для первичной синхронизации карточек уже принятых CJ рекламодателей:
+
+```powershell
+python rakuten_catalog/cj_advertisers.py --company 8141839 --db rakuten_catalog/data/rakuten_catalog.sqlite3
+```
+
+Утилита спросит Personal Access Token без отображения ввода и синхронизирует joined advertisers в `active_partners` и `advertiser_profiles` с `network='cj'`. Publisher CID `8141839` подтверждён в кабинете CJ в поле Account CID. Число из URL `/member/` является ID участника, не CID. Токен не сохраняется в базе или файлах. Карточка использует поля CJ API; Advertiser Lookup не возвращает логотипы или контактные данные.
+
 ## Запуск на Windows
 
 1. Запустить `start_local.bat` (нужен Python 3).

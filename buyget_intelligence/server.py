@@ -8,6 +8,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 import webbrowser
@@ -35,6 +36,11 @@ from scenarios import (
 from thumbnails import thumbnail
 
 ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = ROOT.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from rakuten_catalog import cj_feed
+
 DB = Path(os.environ.get("BUYGET_DB", ROOT / "intelligence.sqlite3"))
 CATALOG = Path(os.environ.get("BUYGET_CATALOG_DB", ROOT.parent / "rakuten_catalog/data/rakuten_catalog.sqlite3"))
 PARTNER_REFRESH = PartnerRefresh(CATALOG)
@@ -1023,8 +1029,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/admin/advertiser-card" and self.command == "GET":
                 mid = query.get("mid", [""])[0]
                 network_id = query.get("network_id", [""])[0]
-                profile = read_advertiser_profile(CATALOG, mid, network_id, include_contact=not bool(scope))
-                if not profile:
+                network = query.get("network", ["rakuten"])[0]
+                if network not in ("rakuten", "cj"):
+                    return self.respond(400, {"error": "Unsupported affiliate network."})
+                profile = read_advertiser_profile(CATALOG, mid, network_id, include_contact=not bool(scope), network=network)
+                if not profile and network == "rakuten":
                     source = ROOT.parent / "rakuten_catalog/data/advertisers.csv"
                     directory_entry = rakuten_directory(source, CATALOG).get(mid)
                     if directory_entry:
@@ -1035,7 +1044,7 @@ class Handler(BaseHTTPRequestHandler):
                                    "ships_to": directory_entry.get("ships_to", ""),
                                    "product_feed": str(directory_entry.get("feed_offered", "")).lower(),
                                    "source_note": "Some source fields are available; no complete cached profile was found."}
-                if not profile and re.fullmatch(r"[0-9]{1,20}", mid):
+                if not profile and network == "rakuten" and re.fullmatch(r"[0-9]{1,20}", mid):
                     shared = db.execute("SELECT partners FROM rakuten_workspaces WHERE site_id='local-demo'").fetchone()
                     if shared:
                         _, shared_partners = unpack_relationships(json.loads(shared["partners"]))
@@ -1626,18 +1635,20 @@ class Handler(BaseHTTPRequestHandler):
                 result = []
                 for row in rows:
                     partner = dict(row)
+                    profile = read_advertiser_profile(CATALOG, partner["merchant_id"], partner["network_id"],
+                                                      network=partner["network"])
+                    if profile:
+                        partner.update({key: value for key, value in profile.items() if value and key != "merchant_id"})
                     if partner["network"] == "rakuten":
-                        profile = read_advertiser_profile(CATALOG, partner["merchant_id"], partner["network_id"])
                         fallback = directory.get(partner["merchant_id"], {})
-                        if profile:
-                            partner.update({key: value for key, value in profile.items() if value and key != "merchant_id"})
-                        else:
+                        if not profile:
                             partner["name"] = fallback.get("name") or partner["name"]
                             partner["url"] = fallback.get("website", "")
                             partner["logo_url"] = fallback.get("logo_url", "")
                             partner["description"] = fallback.get("description", "")
                             partner["ships_to"] = fallback.get("ships_to", "")
                     partner["id"] = partner.pop("merchant_id")
+                    partner["status"] = partner["advertiser_status"]
                     partner["has_products"] = bool(partner.pop("has_products"))
                     partner["snapshot_rows"] = partner.pop("snapshot_rows")
                     partner["snapshot_at"] = partner.pop("snapshot_at")
@@ -1645,6 +1656,36 @@ class Handler(BaseHTTPRequestHandler):
                     partner["product_search_at"] = partner.pop("product_search_at")
                     result.append(partner)
                 return self.respond(200, result)
+            if path == "/admin/cj-feeds" and self.command == "POST":
+                if scope or self.headers.get("Origin") != self.server.base:
+                    return self.respond(403, {"error": "Operator access from the BuyGet console is required."})
+                body = self.read_json()
+                action = body.get("action")
+                company = str(body.get("company", ""))
+                advertiser = str(body.get("advertiser", ""))
+                token = body.get("token", "")
+                if (action not in ("discover", "import")
+                        or not re.fullmatch(r"[0-9]{1,20}", company)
+                        or not re.fullmatch(r"[0-9]{1,20}", advertiser)
+                        or not isinstance(token, str) or not 10 <= len(token.strip()) <= 4096):
+                    raise ValueError("Enter a valid Company CID, advertiser CID and CJ Personal Access Token.")
+                token = token.strip()
+                try:
+                    if action == "discover":
+                        feeds = cj_feed.discover(token, company, advertiser)
+                        return self.respond(200, {"feeds": feeds})
+                    feed_ids = body.get("feed_ids")
+                    pid = str(body.get("pid", ""))
+                    if (not isinstance(feed_ids, list) or not 1 <= len(feed_ids) <= 10
+                            or any(not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,20}", value) for value in feed_ids)
+                            or not re.fullmatch(r"[0-9]{1,20}", pid)):
+                        raise ValueError("Select 1–10 feeds and enter the numeric publisher PID.")
+                    results = cj_feed.import_selected(CATALOG, token, company, advertiser,
+                                                      list(dict.fromkeys(feed_ids)), pid)
+                except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+                    detail = str(error).replace(token, "[REDACTED]")[:700]
+                    return self.respond(502, {"error": detail or "CJ feed request failed."})
+                return self.respond(200, {"results": results})
             if path == "/admin/rakuten-history" and self.command == "GET":
                 if scope:
                     return self.respond(403, {"error": "Operator access required"})
