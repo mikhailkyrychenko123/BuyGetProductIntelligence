@@ -65,8 +65,9 @@ def fetch_products(token, company, advertiser, ad, pid):
     # product, so the final page is short even when totalCount is correct.
     offset = 0
     expected = None
+    received = 0
     items = {}
-    while expected is None or len(items) < expected:
+    while expected is None or received < expected:
         page = query(token, f'''{{ shoppingProducts(companyId: "{company}", adIds: ["{ad}"],
           partnerIds: ["{advertiser}"], partnerStatus: JOINED, limit: 500, offset: {offset}) {{
           totalCount count resultList {{
@@ -81,16 +82,20 @@ def fetch_products(token, company, advertiser, ad, pid):
             raise ValueError("The CJ feed changed during pagination. Retry the import.")
         expected = total
         batch = page["resultList"]
-        if not batch and len(items) < total:
+        if not batch and received < total:
             raise ValueError(f"CJ returned an empty page at offset {offset} of {total} records.")
         for item in batch:
             key = str(item["id"])
-            if str(item["advertiserId"]) != advertiser or key in items:
-                raise ValueError("CJ returned an unexpected or duplicate product. Retry the import.")
-            items[key] = item
+            if str(item["advertiserId"]) != advertiser:
+                raise ValueError("CJ returned a product for an unexpected advertiser. Retry the import.")
+            existing = items.get(key)
+            if existing is not None and existing != item:
+                raise ValueError("CJ returned conflicting records for the same product ID. The existing snapshot was kept.")
+            items.setdefault(key, item)
+        received += len(batch)
         offset += len(batch)
-    if expected is not None and len(items) != expected:
-        raise ValueError(f"CJ returned {len(items)} of {expected} products for this feed.")
+    if expected is not None and received != expected:
+        raise ValueError(f"CJ returned {received} of {expected} feed records.")
     return items
 
 
@@ -98,6 +103,7 @@ def fetch_large_products(token, company, advertiser, ad, pid):
     """Use CJ's nextPage cursor for feeds above the 10,000 offset limit."""
     page_token = None
     expected = None
+    received = 0
     items = {}
     while True:
         page_arg = f", page: {json.dumps(page_token)}" if page_token else ""
@@ -114,17 +120,21 @@ def fetch_large_products(token, company, advertiser, ad, pid):
             raise ValueError("The CJ feed changed during pagination. Retry the import.")
         expected = total
         batch = page["resultList"]
-        if not batch and len(items) < total:
+        if not batch and received < total:
             raise ValueError("CJ returned an incomplete page. Retry the import.")
         for item in batch:
             key = str(item["id"])
-            if str(item["advertiserId"]) != advertiser or key in items:
-                raise ValueError("CJ returned an unexpected or duplicate product. Retry the import.")
-            items[key] = item
+            if str(item["advertiserId"]) != advertiser:
+                raise ValueError("CJ returned a product for an unexpected advertiser. Retry the import.")
+            existing = items.get(key)
+            if existing is not None and existing != item:
+                raise ValueError("CJ returned conflicting records for the same product ID. The existing snapshot was kept.")
+            items.setdefault(key, item)
+        received += len(batch)
         page_token = page.get("nextPage")
         if not page_token:
             break
-    if expected is not None and len(items) != expected:
+    if expected is not None and received != expected:
         raise ValueError("CJ returned an incomplete product feed. Retry the import.")
     return items
 
