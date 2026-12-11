@@ -67,7 +67,7 @@ def fetch_products(token, company, advertiser, ad, pid):
     while expected is None or offset <= expected:
         page = query(token, f'''{{ shoppingProducts(companyId: "{company}", adIds: ["{ad}"],
           partnerIds: ["{advertiser}"], partnerStatus: JOINED, limit: 500, offset: {offset}) {{
-          totalCount resultList {{
+          totalCount count resultList {{
             id advertiserId title brand productType googleProductCategory {{ name }} imageLink description
             price {{ amount currency }} linkCode(pid: "{pid}") {{ clickUrl }}
           }}
@@ -80,7 +80,7 @@ def fetch_products(token, company, advertiser, ad, pid):
         expected = total
         batch = page["resultList"]
         if not batch and offset <= total:
-            raise ValueError("CJ returned an incomplete page. Retry the import.")
+            raise ValueError(f"CJ returned an empty page at offset {offset} of {total} records.")
         for item in batch:
             key = str(item["id"])
             if str(item["advertiserId"]) != advertiser or key in items:
