@@ -61,10 +61,12 @@ def discover(token, company, advertiser):
 
 
 def fetch_products(token, company, advertiser, ad, pid):
-    offset = 1
+    # CJ's offset is zero-based. Starting at 1 silently skips the first
+    # product, so the final page is short even when totalCount is correct.
+    offset = 0
     expected = None
     items = {}
-    while expected is None or offset <= expected:
+    while expected is None or len(items) < expected:
         page = query(token, f'''{{ shoppingProducts(companyId: "{company}", adIds: ["{ad}"],
           partnerIds: ["{advertiser}"], partnerStatus: JOINED, limit: 500, offset: {offset}) {{
           totalCount count resultList {{
@@ -79,7 +81,7 @@ def fetch_products(token, company, advertiser, ad, pid):
             raise ValueError("The CJ feed changed during pagination. Retry the import.")
         expected = total
         batch = page["resultList"]
-        if not batch and offset <= total:
+        if not batch and len(items) < total:
             raise ValueError(f"CJ returned an empty page at offset {offset} of {total} records.")
         for item in batch:
             key = str(item["id"])
@@ -87,6 +89,8 @@ def fetch_products(token, company, advertiser, ad, pid):
                 raise ValueError("CJ returned an unexpected or duplicate product. Retry the import.")
             items[key] = item
         offset += len(batch)
+    if expected is not None and len(items) != expected:
+        raise ValueError(f"CJ returned {len(items)} of {expected} products for this feed.")
     return items
 
 
