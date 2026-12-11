@@ -12,7 +12,10 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
-from catalog import init_catalog
+try:  # Also importable by the BuyGet operator API as a namespace package.
+    from .catalog import init_catalog
+except ImportError:  # Direct execution from this folder.
+    from catalog import init_catalog
 
 
 ENDPOINT = "https://advertiser-lookup.api.cj.com/v2/advertiser-lookup"
