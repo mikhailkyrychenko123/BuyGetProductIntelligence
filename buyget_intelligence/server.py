@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from xml.etree.ElementTree import ParseError
 from partner_refresh import PartnerRefresh
 import rakuten_reports
 import store_network
@@ -39,7 +40,7 @@ ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = ROOT.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-from rakuten_catalog import cj_feed
+from rakuten_catalog import cj_advertisers, cj_feed
 
 DB = Path(os.environ.get("BUYGET_DB", ROOT / "intelligence.sqlite3"))
 CATALOG = Path(os.environ.get("BUYGET_CATALOG_DB", ROOT.parent / "rakuten_catalog/data/rakuten_catalog.sqlite3"))
@@ -1664,13 +1665,17 @@ class Handler(BaseHTTPRequestHandler):
                 company = str(body.get("company", ""))
                 advertiser = str(body.get("advertiser", ""))
                 token = body.get("token", "")
-                if (action not in ("discover", "import")
+                if (action not in ("sync_advertisers", "discover", "import")
                         or not re.fullmatch(r"[0-9]{1,20}", company)
-                        or not re.fullmatch(r"[0-9]{1,20}", advertiser)
                         or not isinstance(token, str) or not 10 <= len(token.strip()) <= 4096):
-                    raise ValueError("Enter a valid Company CID, advertiser CID and CJ Personal Access Token.")
+                    raise ValueError("Enter a valid Company CID and CJ Personal Access Token.")
                 token = token.strip()
                 try:
+                    if action == "sync_advertisers":
+                        count = cj_advertisers.import_profiles(CATALOG, company, token)
+                        return self.respond(200, {"advertisers": count})
+                    if not re.fullmatch(r"[0-9]{1,20}", advertiser):
+                        raise ValueError("Choose a CJ advertiser from the list.")
                     if action == "discover":
                         feeds = cj_feed.discover(token, company, advertiser)
                         return self.respond(200, {"feeds": feeds})
@@ -1682,7 +1687,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Select 1–10 feeds and enter the numeric publisher PID.")
                     results = cj_feed.import_selected(CATALOG, token, company, advertiser,
                                                       list(dict.fromkeys(feed_ids)), pid)
-                except (OSError, ValueError, KeyError, sqlite3.Error) as error:
+                except (OSError, ValueError, KeyError, ParseError, sqlite3.Error) as error:
                     detail = str(error).replace(token, "[REDACTED]")[:700]
                     return self.respond(502, {"error": detail or "CJ feed request failed."})
                 return self.respond(200, {"results": results})

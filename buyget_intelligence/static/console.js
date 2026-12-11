@@ -1957,7 +1957,7 @@ function renderCJFeeds() {
       byId("cjFeedStatus").textContent = "";
       byId("importCJFeeds").disabled = selected === 0;
     });
-    const details = [feed.feedName || `Feed ${feed.adId}`, `${Number(feed.productCount || 0).toLocaleString()} products`,
+    const details = [`CJ · ${feed.feedName || `Feed ${feed.adId}`}`, `${Number(feed.productCount || 0).toLocaleString()} products`,
       feed.currency, feed.advertiserCountry, feed.lastUpdated ? new Date(feed.lastUpdated).toLocaleDateString() : ""]
       .filter(Boolean).join(" · ");
     label.append(checkbox, document.createTextNode(details));
@@ -1965,6 +1965,33 @@ function renderCJFeeds() {
   }
   byId("importCJFeeds").disabled = true;
 }
+byId("syncCJAdvertisers").addEventListener("click", async () => {
+  const form = byId("cjFeedForm");
+  const company = form.elements.namedItem("company");
+  const token = form.elements.namedItem("token");
+  if (!company.reportValidity() || !token.reportValidity()) return;
+  const button = byId("syncCJAdvertisers");
+  const status = byId("cjFeedStatus");
+  button.disabled = true;
+  byId("discoverCJFeeds").disabled = true;
+  byId("importCJFeeds").disabled = true;
+  status.textContent = "Syncing joined CJ advertisers…";
+  try {
+    const result = await admin("cj-feeds", {
+      action: "sync_advertisers",
+      company: company.value.trim(),
+      token: token.value,
+    });
+    await loadPartnerCatalogs();
+    clearCJFeeds();
+    status.textContent = `Synced ${Number(result.advertisers || 0).toLocaleString()} joined CJ advertisers. Select one to find its feeds.`;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+    byId("discoverCJFeeds").disabled = false;
+  }
+});
 byId("discoverCJFeeds").addEventListener("click", async () => {
   const form = byId("cjFeedForm");
   if (!form.reportValidity()) return;

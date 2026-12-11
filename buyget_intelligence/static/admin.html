@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BuyGet Intelligence</title>
   <link rel="stylesheet" href="app.css">
-  <script src="console.js?v=20261211-1" defer></script>
+  <script src="console.js?v=20261211-2" defer></script>
   <link rel="stylesheet" href="landing-story.css?v=20261205-5">
   <script src="landing-story.js?v=20261206-1" defer></script>
 </head>
@@ -636,6 +636,7 @@
             <p>CJ feeds are imported into the shared catalog. The PAT is used only for these requests and is not saved by BuyGet. Enter the Publisher Company CID and a PID belonging to that company.</p>
             <form id="cjFeedForm" autocomplete="off">
               <label>Publisher Company CID<input name="company" inputmode="numeric" pattern="[0-9]{1,20}" value="8141839" required></label>
+              <button type="button" id="syncCJAdvertisers">Sync joined CJ advertisers</button>
               <label>CJ advertiser<select name="advertiser" required></select></label>
               <label>Publisher PID<input name="pid" inputmode="numeric" pattern="[0-9]{1,20}" required></label>
               <label>CJ Personal Access Token<input name="token" type="password" autocomplete="new-password" spellcheck="false" minlength="10" maxlength="4096" required></label>
